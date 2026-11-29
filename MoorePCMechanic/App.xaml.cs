@@ -40,6 +40,7 @@ public partial class App : Application
 
         if (e.Args.Contains("--updated")) UpdateService.CloseOtherCopies(); // older copies still running would keep the old .exe locked
         UpdateService.CleanupAfterUpdate(); // remove the previous version left behind by an update
+        Task.Run(ProtectedCopy.UpgradeScheduledTasks); // admin only: point admin tasks at the protected copy and keep it current
         base.OnStartup(e);
         var main = new MoorePCMechanic.MainWindow();
         MainWindow = main;

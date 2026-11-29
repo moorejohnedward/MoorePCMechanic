@@ -378,7 +378,7 @@ public static class TuneUpService
             Run("schtasks.exe", $"/Delete /TN \"{TaskName}\" /F", 30);
             return "Automatic tune-up turned off.";
         }
-        var exe = UpdateService.CurrentExePath;
+        var exe = ProtectedCopy.Refresh(); // admin task: run the copy only admins can change (see ProtectedCopy.cs)
         var start = DateTime.Today.AddHours(hour);
         var user = System.Security.Principal.WindowsIdentity.GetCurrent().Name;
         var xml = $@"<?xml version=""1.0"" encoding=""UTF-16""?>

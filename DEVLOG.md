@@ -152,3 +152,17 @@ All three were fixed. The NVIDIA lookup returned the current driver (621.14) for
 **Concepts:** S.M.A.R.T. and binary parsing, WMI associations (`GetRelated`), Windows event log XPath, hardware error architecture (WHEA), bug check codes, ATX power-supply tolerances, HTTP date headers, firmware types (UEFI vs BIOS), TPM, software lifecycle data, memory-test pattern design, stress testing and crash detection across restarts.
 - **AMD Radeon** (`Services/AmdGpuService.cs`): AMD has no public per-card driver lookup like NVIDIA's, and splits cards across driver branches, so the app reads what's installed instead of guessing download links. AMD's installer writes the Adrenalin release into the display adapter's class key (`HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-...}\000N`, value `RadeonSoftwareVersion`), matched to the card by `DriverDesc`. The card name decides the branch (RX 5000+ current, RX 400/500 and Vega older, HD/R7/R9 legacy), with unit tests in the smoke test. Updating is handed to AMD Software: Adrenalin Edition or AMD's Auto-Detect tool.
 
+---
+
+## 2026-11-29: v0.7.1, security fixes (security review)
+
+**Why:** security review of all of John's apps, held to the same standard as kht-checkin.
+
+**Found and fixed**
+- **Admin tasks ran a file the user could change.** The weekly tune-up and security-pause resume tasks run with `HighestAvailable` (admin) but started `UpdateService.CurrentExePath`, the downloaded .exe in a user-writable folder. Malware running as John (no admin) could replace that file and be started with admin rights by Task Scheduler: a privilege escalation (CWE-732, weak permissions on a file run by a privileged task). New `Services/ProtectedCopy.cs` copies the .exe into `C:\Program Files\Moore PC Mechanic` (inherits Program Files permissions: Users can read and run, only Administrators and SYSTEM can write) and both tasks point there. On every admin start the app re-creates existing tasks and refreshes the copy (`ProtectedCopy.UpgradeScheduledTasks`), which moves tasks made by older versions and keeps the copy current after updates. If a task is running the old copy during a refresh, the old copy is kept and refreshed next time.
+- **The updater failed open.** It checked the SHA-256 fingerprint only if the release had one, and skipped the check when the fingerprint was empty. Now `CheckAsync` doesn't offer a release without `MoorePCMechanic.exe.sha256`, and the install requires a full 64-character fingerprint that matches.
+- Added `CLAUDE.md` (security rules for AI-assisted work on this repo) and `.claude/settings.json` (blocks reading key files, force pushes, `--no-verify` and `sudo`).
+
+**To test on SHOP-DESK:** open the app, Restart as admin, then check Task Scheduler: Moore PC Mechanic folder > "Automatic tune-up" > Actions should show `C:\Program Files\Moore PC Mechanic\MoorePCMechanic.exe --tuneup`. Right-click > Run, and a new line should appear in Documents\Moore PC Mechanic\tuneup-history.txt.
+
+**Concepts:** privilege escalation through writable task binaries, Windows file permissions (ACL inheritance under Program Files), fail open vs. fail closed. A fingerprint next to the download proves the file arrived intact, not who built it; proving that needs a signature from a key kept off GitHub (see the security plan).
