@@ -1,5 +1,9 @@
 # Changelog - Moore PC Mechanic
 
+## v0.7.1 - Nov 29, 2026 (Security fixes)
+- **The weekly tune-up and the security-pause resume now run a protected copy of the app** in C:\Program Files\Moore PC Mechanic, where only administrators can change files. These tasks run with admin rights; before, they started the .exe in your own folder, so any program running as you could have swapped that file and gotten admin rights the next Sunday. Tasks made by older versions move over automatically the next time you open the app with **Restart as admin**, and the protected copy is updated then too.
+- **Updates must pass their safety check.** The updater now refuses any release that has no SHA-256 fingerprint, or whose fingerprint is empty, unreadable or doesn't match. Before, a release missing its fingerprint file would have installed unchecked.
+
 ## v0.7.0 - Nov 23, 2026 (System check: hardware + security diagnostic)
 - **New System check tab and header button.** One click runs a full hardware and security check side by side, built for bringing an old PC back to life. It only reads; every fix is its own button.
 - **Hardware:** every drive's health (Windows' verdict, SMART failure prediction, bad and unreadable sectors, power-on hours, temperature, SSD wear, and a tip when Windows runs from a spinning hard drive), drive errors Windows logged in the last 30 days, hardware errors (WHEA) and blue screens with plain-English stop codes, sudden power losses, memory (matched set? all of it usable?) and the last Windows Memory Diagnostic result, temperatures and fans at rest, power-supply rails (+12 V, +5 V, +3.3 V against the ATX ±5% limits) and the CMOS battery, whether the clock is right (a dead CMOS battery makes old PCs wake up with the wrong date), problem devices, the network link speed, and on Windows 10, whether the PC can take Windows 11 (processor, TPM 2.0, UEFI/Secure Boot, memory, drive size).
