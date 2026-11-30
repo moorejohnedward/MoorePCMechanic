@@ -27,6 +27,10 @@ Built for video calls on a wireless headset. **Audio Guard** keeps your chosen h
 
 **System check** (top of the window) runs a full hardware and security check, made for bringing an old PC back to life: drive health and bad sectors, crashes and sudden power losses, hardware errors, memory, temperatures and fans, power-supply voltages and the CMOS battery, the clock, problem devices, Windows 11 readiness, whether Windows still gets security updates, and risky or outdated software. Then run the **quick memory test** and the **power & cooling test** (full load on the processor and graphics card while it watches temperatures and voltages; if the PC shuts off, the app tells you next time). Run as admin for the full picture. **Save report** keeps it all in one text file.
 
+## Printers (v0.8)
+
+**Fix printer** (top of the window) brings printers back online, moves printers that lose their connection when they're switched off (WSD auto-detect or USB) to the printer's fixed network address, turns off Windows' SNMP status check that leaves printers stuck "offline", restarts the print service and clears stuck jobs, all in one click. Tick **Printer guard** on the Printers tab to have it check every 5 minutes on its own, so a printer that's turned off every night works again a few minutes after it's turned back on.
+
 ## What's in Phase 1 (v0.1)
 
 - **Overview** - live tiles for CPU, GPU, video memory, system memory and the hottest drive, plus a full hardware inventory: exact CPU, motherboard and BIOS, every RAM stick with slot, part number and speed, GPU with VRAM and driver version, drives with health and free space, USB controllers (shows add-in cards), network.

@@ -20,6 +20,15 @@ public partial class App : Application
             return;
         }
 
+        // Printer guard (Windows Task Scheduler runs "MoorePCMechanic.exe --fix-printers" every 5 minutes): no window.
+        if (e.Args.Contains("--fix-printers"))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            base.OnStartup(e);
+            Task.Run(PrinterService.RunGuard).ContinueWith(_ => Dispatcher.Invoke(() => Shutdown()));
+            return;
+        }
+
         // Security pause ran out (Windows Task Scheduler runs "MoorePCMechanic.exe --resume-security"): no main window.
         if (e.Args.Contains("--resume-security"))
         {
