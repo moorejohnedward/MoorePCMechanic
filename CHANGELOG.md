@@ -1,5 +1,17 @@
 # Changelog - Moore PC Mechanic
 
+## v0.8.0 - Nov 29, 2026 (Fix printer + Printer guard)
+- **New "Fix printer" button** (top of the window) and **Printers tab.** One click fixes everything it finds, with no questions:
+  - Starts the Windows print service if it stopped, and sets it to start with Windows.
+  - Brings printers that Windows marked **offline** or **paused** back online.
+  - Printers connected by **auto-detect (WSD)** or a **USB cable**, which lose the printer after it's switched off and on, are moved to the printer's **fixed network address** (found from the printer's name, Windows' device list, or another printer of the same model).
+  - Turns off Windows' **SNMP status check** on network printers, which leaves a printer stuck "offline" after it was switched off for the night.
+  - **Stuck jobs:** sends them to the printer again; jobs stuck for more than 12 hours are cleared so they stop blocking the queue. The print service is restarted when needed.
+  - If the printer isn't answering yet (just switched on and still warming up), it waits up to 3 minutes before giving up.
+- **Printer guard:** tick it on the Printers tab and Windows Task Scheduler runs the same fixes every 5 minutes (and a minute after sign-in), with no window. It does nothing while the printer is switched off or everything is fine, so a printer that's turned off every night is working again a few minutes after it's turned back on.
+- Each printer shows how it's connected, its address and whether it's answering, what's in the queue, and buttons for its **Queue** and **Printer settings**.
+- Everything fixed is kept in Documents\Moore PC Mechanic\printer-history.txt.
+
 ## v0.7.0 - Nov 23, 2026 (System check: hardware + security diagnostic)
 - **New System check tab and header button.** One click runs a full hardware and security check side by side, built for bringing an old PC back to life. It only reads; every fix is its own button.
 - **Hardware:** every drive's health (Windows' verdict, SMART failure prediction, bad and unreadable sectors, power-on hours, temperature, SSD wear, and a tip when Windows runs from a spinning hard drive), drive errors Windows logged in the last 30 days, hardware errors (WHEA) and blue screens with plain-English stop codes, sudden power losses, memory (matched set? all of it usable?) and the last Windows Memory Diagnostic result, temperatures and fans at rest, power-supply rails (+12 V, +5 V, +3.3 V against the ATX ±5% limits) and the CMOS battery, whether the clock is right (a dead CMOS battery makes old PCs wake up with the wrong date), problem devices, the network link speed, and on Windows 10, whether the PC can take Windows 11 (processor, TPM 2.0, UEFI/Secure Boot, memory, drive size).

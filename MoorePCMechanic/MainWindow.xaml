@@ -158,6 +158,13 @@
                         <TextBlock Text="System check"/>
                     </StackPanel>
                 </Button>
+                <Button x:Name="BtnFixPrinter" Style="{StaticResource GhostButton}" Click="BtnFixPrinter_Click" Margin="0,0,10,0"
+                        ToolTip="Printing stopped working? Brings printers back online, reconnects them and clears stuck jobs, all on its own">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE749;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBlock Text="Fix printer"/>
+                    </StackPanel>
+                </Button>
                 <Button x:Name="BtnTuneUp" Style="{StaticResource AccentButton}" Click="BtnTuneUp_Click" Margin="0,0,10,0"
                         ToolTip="Find and fix what's slowing this PC down">
                     <StackPanel Orientation="Horizontal">
@@ -769,6 +776,105 @@
                                     <DataGridTextColumn Header="Runs" Binding="{Binding Command}" Width="*" IsReadOnly="True"/>
                                 </DataGrid.Columns>
                             </DataGrid>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <!-- Printers -->
+            <TabItem Header="Printers" x:Name="PrintTab">
+                <Grid Margin="0,14,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <DockPanel Margin="0,0,0,12" LastChildFill="True">
+                        <Button x:Name="BtnPrintFix" DockPanel.Dock="Left" Style="{StaticResource AccentButton}" Click="BtnPrintFix_Click"
+                                ToolTip="Fixes everything it finds, with no questions: print service, offline or paused printers, connections that break when the printer is turned off and on, and stuck jobs">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE749;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="Fix printer"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="BtnPrintScan" DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Click="BtnPrintScan_Click" Margin="8,0,0,0"
+                                ToolTip="Look at the printers again. Changes nothing.">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="Check again"/>
+                            </StackPanel>
+                        </Button>
+                        <StackPanel VerticalAlignment="Center" Margin="12,0,0,0">
+                            <TextBlock x:Name="PrintStatus" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                       Text="Checking printers…"/>
+                            <ProgressBar x:Name="PrintProgress" Margin="0,6,0,0" IsIndeterminate="True" Visibility="Collapsed" MaxWidth="420" HorizontalAlignment="Left"/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <!-- Printer guard -->
+                    <Border Grid.Row="1" Style="{StaticResource Panel}" Padding="14,10" Margin="0,0,0,12">
+                        <StackPanel>
+                            <CheckBox x:Name="PrintGuardCheck" Foreground="{StaticResource TextBrush}" Click="PrintGuard_Changed"
+                                      Content="Printer guard: keep printers working on their own (checks every 5 minutes and after sign-in)"
+                                      ToolTip="Windows Task Scheduler runs the same fixes as the button, with no window, whenever a printer answers but something is wrong. Does nothing while the printer is switched off."/>
+                            <TextBlock x:Name="PrintGuardLast" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl x:Name="PrintList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border x:Name="pb" Background="{StaticResource PanelAltBrush}" CornerRadius="8" BorderThickness="4,0,0,0"
+                                            BorderBrush="{StaticResource GoodBrush}" Padding="12,10" Margin="0,0,6,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel>
+                                                <WrapPanel>
+                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,12,0"/>
+                                                    <TextBlock x:Name="st" Text="{Binding StatusText}" FontWeight="SemiBold" FontSize="11"
+                                                               Foreground="{StaticResource GoodBrush}" VerticalAlignment="Center"/>
+                                                </WrapPanel>
+                                                <TextBlock Text="{Binding Detail}" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                                <TextBlock x:Name="probs" Text="{Binding ProblemText}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="12,0,0,0">
+                                                <Button Style="{StaticResource GhostButton}" Content="Queue" Tag="{Binding Name}" Click="PrintQueue_Click" Margin="0,0,8,0"
+                                                        ToolTip="Open this printer's list of waiting jobs"/>
+                                                <Button Style="{StaticResource GhostButton}" Content="Printer settings" Tag="{Binding Name}" Click="PrintSettings_Click"
+                                                        ToolTip="Windows' printer properties (for Konica Minolta: the Configure tab lists the stapler, hole punch and other add-ons)"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Level}" Value="1">
+                                            <Setter TargetName="pb" Property="BorderBrush" Value="{StaticResource WarnBrush}"/>
+                                            <Setter TargetName="st" Property="Foreground" Value="{StaticResource WarnBrush}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Level}" Value="2">
+                                            <Setter TargetName="pb" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                                            <Setter TargetName="st" Property="Foreground" Value="{StaticResource AccentBrush}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsReal}" Value="False">
+                                            <Setter TargetName="pb" Property="Opacity" Value="0.6"/>
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+
+                    <Border Grid.Row="3" Style="{StaticResource Panel}" Padding="14,10" Margin="0,4,0,8" MaxHeight="200">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" FontWeight="SemiBold" Text="What was fixed" Margin="0,0,0,6"/>
+                            <TextBox x:Name="PrintLog" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                     Background="Transparent" BorderThickness="0" Foreground="{StaticResource MutedBrush}"
+                                     Text="Nothing yet. Click Fix printer, or turn on Printer guard."/>
                         </DockPanel>
                     </Border>
                 </Grid>

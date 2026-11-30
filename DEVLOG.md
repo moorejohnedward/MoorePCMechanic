@@ -152,3 +152,18 @@ All three were fixed. The NVIDIA lookup returned the current driver (621.14) for
 **Concepts:** S.M.A.R.T. and binary parsing, WMI associations (`GetRelated`), Windows event log XPath, hardware error architecture (WHEA), bug check codes, ATX power-supply tolerances, HTTP date headers, firmware types (UEFI vs BIOS), TPM, software lifecycle data, memory-test pattern design, stress testing and crash detection across restarts.
 - **AMD Radeon** (`Services/AmdGpuService.cs`): AMD has no public per-card driver lookup like NVIDIA's, and splits cards across driver branches, so the app reads what's installed instead of guessing download links. AMD's installer writes the Adrenalin release into the display adapter's class key (`HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-...}\000N`, value `RadeonSoftwareVersion`), matched to the card by `DriverDesc`. The card name decides the branch (RX 5000+ current, RX 400/500 and Vega older, HD/R7/R9 legacy), with unit tests in the smoke test. Updating is handed to AMD Software: Adrenalin Edition or AMD's Auto-Detect tool.
 
+
+---
+
+## 2026-11-29: v0.8, Fix printer and Printer guard
+
+**Goal:** the shop copier (Konica Minolta bizhub C250i) is switched off every night because it uses a lot of power, and printing, especially from the hydrostatic test PC, doesn't work right after it's turned back on. One button should fix it, and the PC should fix itself without anyone clicking anything.
+
+**Built** (`Services/PrinterService.cs`, `MainWindow.Printers.cs`)
+- **Reading the setup:** WMI `Win32_Printer` (port, driver, `WorkOffline`, `ExtendedPrinterStatus` 7 = offline, 8 = paused), `Win32_TCPIPPrinterPort` (host address, SNMP) and `Win32_PrintJob` (status, time submitted). The port name tells how a printer is connected: a Standard TCP/IP port, `WSD-…` (Web Services for Devices), `USB…`/`DOT4…`, a `\\server\printer` share, or a software printer (PDF, XPS, OneNote) that's skipped.
+- **Finding the printer's address** when it's on WSD or USB: an IP in the printer's own name, then Windows' WSD device list in the registry (`HKLM\SYSTEM\CurrentControlSet\Enum\SWD\DAFWSDProvider`, `LocationInformation` holds the device's URL), then another printer of the same model (matched on model numbers like "C250i") that already has a fixed address.
+- **Is it on?** A TCP connection to the printing ports (9100 RAW, 631 IPP, 515 LPD) or its web page (80), 1.5 seconds each.
+- **Fixes:** `sc.exe` for the print spooler; PowerShell's PrintManagement cmdlets (`Add-PrinterPort`, `Set-Printer -PortName`, `Restart-PrintJob`, `Remove-PrintJob`) through `-EncodedCommand` so printer names with quotes or spaces can't break the command; the port's `SNMP Enabled` registry value under the Standard TCP/IP Port monitor; WMI `Put()` for `WorkOffline` and the `Resume` method for paused printers. While the spooler is stopped, spool files older than 12 hours are removed (jobs stuck "deleting").
+- **Printer guard:** a hidden scheduled task (logon trigger plus a time trigger repeating every 5 minutes) runs `MoorePCMechanic.exe --fix-printers` with no window. It only acts when a printer answers but has a problem, and won't repeat the same fix within an hour, so a printer that's simply switched off overnight produces no noise.
+
+**Concepts:** the Windows print spooler and port monitors, WSD vs Standard TCP/IP ports, SNMP printer status, WMI methods and writable properties, TCP port probing, idempotent self-healing automation.

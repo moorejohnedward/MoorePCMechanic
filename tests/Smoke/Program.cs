@@ -160,6 +160,12 @@ Step("Power & cooling test (20 s, with GPU) + crash marker", () =>
     if (StressTest.CheckInterrupted() != null) throw new Exception("marker left behind after a finished test");
 });
 
+Step("Printers (read only)", () =>
+{
+    var scan = PrinterService.Scan();
+    Console.WriteLine($"      spooler running={scan.SpoolerRunning}; " + string.Join(" | ", scan.Printers.Select(p => $"{p.Name} [{p.KindText}] {p.StatusText}")));
+    if (!scan.SpoolerRunning) throw new Exception("print spooler not running");
+});
 var progress = new Progress<(double, string)>(p => Console.WriteLine($"      .. {p.Item2}"));
 var drive = BenchmarkService.TestableDrives().FirstOrDefault();
 Console.WriteLine("Drives: " + string.Join(", ", BenchmarkService.TestableDrives().Select(d => d.Text)));
