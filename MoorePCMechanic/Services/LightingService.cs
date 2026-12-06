@@ -90,6 +90,8 @@ public static class LightingService
             throw new InvalidOperationException($"OpenRGB has no profile called \"{profile}\". Save one in OpenRGB (Save Profile), then pick it here.");
 
         var sw = Stopwatch.StartNew();
+        var closed = CloseOpenRgbWindow();
+        if (closed) WriteHistory($"{who}: closed the open OpenRGB window first (while it's open it keeps control of the motherboard lights)");
         var (code, output) = Run(exe, $"--noautoconnect --profile \"{profile}\"", 90);
         var said = output.Trim();
         // OpenRGB prints "Profile loaded successfully" or "Profile failed to load". Its device-detection log can mention
@@ -101,6 +103,31 @@ public static class LightingService
         WriteHistory(line);
         if (failed) throw new InvalidOperationException(line);
         return $"Lights set to \"{profile}\".";
+    }
+
+    /// <summary>
+    /// Closes OpenRGB's own window if it's running. While it's open it keeps sending its colors to the motherboard's
+    /// light headers, so a profile loaded from the command line works on the Razer gear but not on the case fans.
+    /// Asks it to close first (like clicking X); only ends it if it's still there after 5 seconds (for example
+    /// minimized to the tray). Returns true if anything was closed.
+    /// </summary>
+    public static bool CloseOpenRgbWindow()
+    {
+        bool any = false;
+        foreach (var p in Process.GetProcessesByName("OpenRGB"))
+        {
+            try
+            {
+                if (p.Id == Environment.ProcessId) continue;
+                any = true;
+                if (p.MainWindowHandle != IntPtr.Zero) p.CloseMainWindow();
+                if (!p.WaitForExit(5000)) { p.Kill(); p.WaitForExit(5000); }
+            }
+            catch { }
+            finally { p.Dispose(); }
+        }
+        if (any) Thread.Sleep(1000); // give the USB lighting controllers a moment to be free
+        return any;
     }
 
     /// <summary>Starts OpenRGB's own window, to make or change profiles.</summary>
