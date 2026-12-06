@@ -1,5 +1,13 @@
 # Changelog - Moore PC Mechanic
 
+## v0.9.0 - Dec 5, 2026 (Lights)
+- **New Lights tab** for RGB lighting, through the free OpenRGB app (it runs the motherboard's light headers, Razer, Logitech, Corsair and more from one place).
+  - **Lights on** and **Lights off** buttons load your saved OpenRGB looks (profiles), with no OpenRGB window. Pick which look is the **Day look** and which is the **Night look** (normally "On" and "Off").
+  - **Lights schedule:** tick it and pick two times on a 24-hour clock (default off at 1900, back on at 0700). Windows Task Scheduler switches the lights with no window, and also puts the right look back a minute after you sign in and 15 seconds after the PC wakes from sleep, since lights often reset then. If the PC was off at the switch time, it switches as soon as it's back on.
+  - Ticking the schedule **replaces "RGB On/Off" tasks made by hand in PowerShell**, so two schedules never fight over the lights.
+  - **Open OpenRGB** to change colors or save a new look (or **Get OpenRGB** if it isn't installed yet).
+- Everything the lights did is kept in Documents\Moore PC Mechanic\lights-history.txt and shown on the tab.
+
 ## v0.8.0 - Nov 29, 2026 (Fix printer + Printer guard)
 - **New "Fix printer" button** (top of the window) and **Printers tab.** One click fixes everything it finds, with no questions:
   - Starts the Windows print service if it stopped, and sets it to start with Windows.

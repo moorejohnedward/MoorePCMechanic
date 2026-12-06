@@ -29,6 +29,16 @@ public partial class App : Application
             return;
         }
 
+        // Lights schedule (Windows Task Scheduler runs "MoorePCMechanic.exe --lights-auto --off 1900 --on 0700 ..."): no window.
+        if (e.Args.Contains("--lights-auto"))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            base.OnStartup(e);
+            var args = e.Args.ToList();
+            Task.Run(() => LightingService.RunAuto(args)).ContinueWith(_ => Dispatcher.Invoke(() => Shutdown()));
+            return;
+        }
+
         // Security pause ran out (Windows Task Scheduler runs "MoorePCMechanic.exe --resume-security"): no main window.
         if (e.Args.Contains("--resume-security"))
         {

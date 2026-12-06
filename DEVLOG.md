@@ -167,3 +167,22 @@ All three were fixed. The NVIDIA lookup returned the current driver (621.14) for
 - **Printer guard:** a hidden scheduled task (logon trigger plus a time trigger repeating every 5 minutes) runs `MoorePCMechanic.exe --fix-printers` with no window. It only acts when a printer answers but has a problem, and won't repeat the same fix within an hour, so a printer that's simply switched off overnight produces no noise.
 
 **Concepts:** the Windows print spooler and port monitors, WSD vs Standard TCP/IP ports, SNMP printer status, WMI methods and writable properties, TCP port probing, idempotent self-healing automation.
+
+
+---
+
+## 2026-12-05: v0.9, Lights (RGB on a schedule)
+
+**Goal:** the shop PC's RGB (Razer BlackWidow keyboard, Basilisk mouse, Firefly mousepad, Tartarus keypad, and the case fans) should go dark at 1900 and come back red at 0700, without anyone clicking anything, and the app should have an on/off control.
+
+**Hardware lesson first:** the case fans weren't controllable by any software. They were plugged into CyberPowerPC's own little ARGB hub (board GYPCB-21045A-1), which takes its commands only from the case's LED button ("RESET SW" cable) and has no motherboard sync input fitted (the 3-pin pads along the bottom are empty). Moving the fans' 3-pin 5 V ARGB plugs from the hub to the motherboard's ARGB_V2 headers put them under software control. Daisy-chained ARGB fans share one data line, so the motherboard treats a chain as one longer LED strip. In OpenRGB, each Gigabyte ARGB header starts with a zone size of 0 LEDs and has to be resized before it lights; one header also had its color order set to OFF.
+
+**Built** (`Services/LightingService.cs`, `MainWindow.Lights.cs`)
+- **OpenRGB as the engine:** one open-source app already speaks Gigabyte RGB Fusion 2, Razer Chroma and dozens of other protocols, so the app doesn't talk to the lights itself. It runs OpenRGB's command line, `OpenRGB.exe --noautoconnect --profile "Off"`, hidden, and checks the output for "Profile failed to load". It finds OpenRGB in Program Files or through its uninstall registry entry, and reads the saved looks from the `.orp` files in `%APPDATA%\OpenRGB`.
+- **One task, four triggers:** daily at the off time, daily at the on time, at sign-in (1 minute delay) and on wake from sleep (event trigger on `Microsoft-Windows-Power-Troubleshooter` event 1, 15 seconds delay). The task runs `MoorePCMechanic.exe --lights-auto --off 1900 --on 0700 --day "On" --night "Off"`, and each run decides from the clock which look belongs now. That makes the task idempotent: running it extra times (sign-in, wake, a missed trigger caught up by `StartWhenAvailable`) can never leave the wrong look on.
+- **Windows that cross midnight:** off 1900 / on 0700 means night is `now >= off OR now < on`; off 0100 / on 0700 means `now >= off AND now < on`. Unit-tested in the smoke test, plus 30 seconds of slack so a trigger that fires a moment early still switches.
+- **No double schedules:** turning the schedule on finds and deletes any other scheduled task whose action runs OpenRGB.exe (the hand-made "RGB Off 1900" / "RGB On 0700" from PowerShell), by reading `schtasks /Query /FO CSV /V`.
+- Like the tune-up schedule, the settings shown are read back from the task itself (the arguments in its XML), not from a separate settings file.
+
+**Concepts:** addressable RGB (5 V, data, ground; WS2812-style LED chains), ARGB headers vs 12 V RGB headers, vendor lock-in vs open protocols, command-line automation of a GUI app, Task Scheduler event triggers, idempotent scheduled jobs, time windows that wrap past midnight.
+

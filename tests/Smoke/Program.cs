@@ -166,6 +166,37 @@ Step("Printers (read only)", () =>
     Console.WriteLine($"      spooler running={scan.SpoolerRunning}; " + string.Join(" | ", scan.Printers.Select(p => $"{p.Name} [{p.KindText}] {p.StatusText}")));
     if (!scan.SpoolerRunning) throw new Exception("print spooler not running");
 });
+Step("Lights: day/night from the clock", () =>
+{
+    int off = LightingService.ParseHhmm("1900"), on = LightingService.ParseHhmm("0700");
+    if (off != 1140 || on != 420) throw new Exception($"parse: {off} {on}");
+    if (LightingService.ParseHhmm("2460") != -1 || LightingService.ParseHhmm("abc") != -1) throw new Exception("bad times accepted");
+    // Crosses midnight: off 1900, on 0700
+    var night = new[] { "1900", "2359", "0000", "0300", "0659" };
+    var day = new[] { "0700", "1200", "1859" };
+    foreach (var t in night) if (!LightingService.IsNight(TimeSpan.FromMinutes(LightingService.ParseHhmm(t)), off, on)) throw new Exception(t + " should be night");
+    foreach (var t in day) if (LightingService.IsNight(TimeSpan.FromMinutes(LightingService.ParseHhmm(t)), off, on)) throw new Exception(t + " should be day");
+    // Same-day window: off 0100, on 0700
+    if (!LightingService.IsNight(TimeSpan.FromHours(3), 60, 420) || LightingService.IsNight(TimeSpan.FromHours(12), 60, 420)) throw new Exception("same-day window");
+});
+Step("Lights: task arguments round-trip", () =>
+{
+    var args = LightingService.BuildArgs(1140, 420, "Red day", "Off");
+    var s = LightingService.ParseArgs(LightingService.SplitArgs(args));
+    Console.WriteLine($"      {args} -> off {LightingService.Hhmm(s.OffMinute)}, on {LightingService.Hhmm(s.OnMinute)}, day '{s.DayProfile}', night '{s.NightProfile}'");
+    if (s.OffMinute != 1140 || s.OnMinute != 420 || s.DayProfile != "Red day" || s.NightProfile != "Off") throw new Exception("args didn't round-trip");
+});
+Step("Lights: OpenRGB + schedule task", () =>
+{
+    Console.WriteLine($"      OpenRGB: {LightingService.FindOpenRgb() ?? "(not installed on this machine)"}; profiles: {LightingService.Profiles().Count}");
+    Console.WriteLine("      " + LightingService.SetSchedule(true, 1140, 420, "On", "Off"));
+    var s = LightingService.GetSchedule();
+    Console.WriteLine($"      read back: on={s.On} off={LightingService.Hhmm(s.OffMinute)} on={LightingService.Hhmm(s.OnMinute)} day={s.DayProfile} night={s.NightProfile}");
+    if (!s.On || s.OffMinute != 1140 || s.OnMinute != 420 || s.DayProfile != "On" || s.NightProfile != "Off") throw new Exception("schedule didn't read back");
+    Console.WriteLine("      hand-made OpenRGB tasks: " + LightingService.HandMadeTasks().Count);
+    Console.WriteLine("      " + LightingService.SetSchedule(false, 1140, 420, "On", "Off"));
+    if (LightingService.GetSchedule().On) throw new Exception("schedule not removed");
+});
 var progress = new Progress<(double, string)>(p => Console.WriteLine($"      .. {p.Item2}"));
 var drive = BenchmarkService.TestableDrives().FirstOrDefault();
 Console.WriteLine("Drives: " + string.Join(", ", BenchmarkService.TestableDrives().Select(d => d.Text)));

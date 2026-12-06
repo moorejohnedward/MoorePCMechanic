@@ -880,6 +880,90 @@
                 </Grid>
             </TabItem>
 
+            <!-- Lights (RGB through OpenRGB) -->
+            <TabItem Header="Lights" x:Name="LightsTab">
+                <Grid Margin="0,14,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <DockPanel Margin="0,0,0,12" LastChildFill="True">
+                        <Button x:Name="BtnLightsOn" DockPanel.Dock="Left" Style="{StaticResource AccentButton}" Click="BtnLightsOn_Click"
+                                ToolTip="Loads the Day look on every light OpenRGB controls">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE706;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="Lights on"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="BtnLightsOff" DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Click="BtnLightsOff_Click" Margin="8,0,0,0"
+                                ToolTip="Loads the Night look (normally everything black)">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE708;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="Lights off"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="BtnOpenRgb" DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Click="BtnOpenRgb_Click" Margin="8,0,0,0"
+                                ToolTip="Open OpenRGB to change colors or save a new look (Save Profile). Opens the download page if it isn't installed.">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE8A7;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock x:Name="BtnOpenRgbText" Text="Open OpenRGB"/>
+                            </StackPanel>
+                        </Button>
+                        <StackPanel VerticalAlignment="Center" Margin="12,0,0,0">
+                            <TextBlock x:Name="LightsStatus" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Text="Looking for OpenRGB…"/>
+                            <ProgressBar x:Name="LightsProgress" Margin="0,6,0,0" IsIndeterminate="True" Visibility="Collapsed" MaxWidth="420" HorizontalAlignment="Left"/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <!-- Looks (OpenRGB profiles) -->
+                    <Border Grid.Row="1" Style="{StaticResource Panel}" Padding="14,10" Margin="0,0,0,12">
+                        <StackPanel>
+                            <WrapPanel>
+                                <TextBlock Text="Day look" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <ComboBox x:Name="LightsDayPick" Width="170" VerticalAlignment="Center" Margin="0,0,18,0" SelectionChanged="LightsSchedule_Changed"
+                                          ToolTip="OpenRGB profile for daytime and the Lights on button"/>
+                                <TextBlock Text="Night look" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <ComboBox x:Name="LightsNightPick" Width="170" VerticalAlignment="Center" Margin="0,0,18,0" SelectionChanged="LightsSchedule_Changed"
+                                          ToolTip="OpenRGB profile for night and the Lights off button"/>
+                                <Button Style="{StaticResource GhostButton}" Content="Refresh list" Click="BtnLightsRefresh_Click"
+                                        ToolTip="Read OpenRGB's saved profiles again (after you save a new one)"/>
+                            </WrapPanel>
+                            <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                       Text="A look is a profile saved in OpenRGB: set the colors there, then Save Profile. Lights wired to the case button's own hub can't be controlled by any app; plug them into the motherboard's ARGB headers instead."/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Schedule -->
+                    <Border Grid.Row="2" Style="{StaticResource Panel}" Padding="14,10" Margin="0,0,0,12">
+                        <StackPanel>
+                            <WrapPanel>
+                                <CheckBox x:Name="LightsAutoCheck" Content="Turn the lights off at" Foreground="{StaticResource TextBrush}"
+                                          VerticalAlignment="Center" Margin="0,0,10,0" Click="LightsSchedule_Changed"
+                                          ToolTip="Windows Task Scheduler loads the Night look at this time and the Day look at the other, with no window"/>
+                                <ComboBox x:Name="LightsOffPick" Width="90" VerticalAlignment="Center" SelectionChanged="LightsSchedule_Changed"/>
+                                <TextBlock Text="and back on at" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="8,0,8,0"/>
+                                <ComboBox x:Name="LightsOnPick" Width="90" VerticalAlignment="Center" SelectionChanged="LightsSchedule_Changed"/>
+                                <TextBlock Text="(also after sign-in and when the PC wakes; if the PC is off then, it switches as soon as it's back)"
+                                           Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="LightsAutoInfo" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Row="3" Style="{StaticResource Panel}" Padding="14,10" Margin="0,0,0,8">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" FontWeight="SemiBold" Text="What happened" Margin="0,0,0,6"/>
+                            <TextBox x:Name="LightsLog" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                     Background="Transparent" BorderThickness="0" Foreground="{StaticResource MutedBrush}"
+                                     Text="Nothing yet."/>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </TabItem>
+
             <!-- Drivers -->
             <TabItem Header="Drivers" x:Name="DriversTab">
                 <Grid Margin="0,14,0,0">
