@@ -75,9 +75,10 @@ public static class LightingService
         ["Off"]          = new[] { "Direct", "Off", "Static" },
     };
 
-    /// <summary>Effects that take the chosen color (the cycles and waves make their own colors).</summary>
+    /// <summary>Effects that take the chosen color (the cycles and waves make their own colors; Off is always black).</summary>
     public static bool UsesColor(string effect) =>
-        !effect.Equals("Color cycle", StringComparison.OrdinalIgnoreCase) && !effect.Equals("Rainbow wave", StringComparison.OrdinalIgnoreCase);
+        !effect.Equals("Color cycle", StringComparison.OrdinalIgnoreCase) && !effect.Equals("Rainbow wave", StringComparison.OrdinalIgnoreCase)
+        && !effect.Equals("Off", StringComparison.OrdinalIgnoreCase);
 
     private static string HistoryFile => Path.Combine(AppEnv.DataFolder, "lights-history.txt");
     private static string ConfigFile => Path.Combine(AppEnv.DataFolder, "lights.json");
