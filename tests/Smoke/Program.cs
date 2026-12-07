@@ -166,6 +166,56 @@ Step("Printers (read only)", () =>
     Console.WriteLine($"      spooler running={scan.SpoolerRunning}; " + string.Join(" | ", scan.Printers.Select(p => $"{p.Name} [{p.KindText}] {p.StatusText}")));
     if (!scan.SpoolerRunning) throw new Exception("print spooler not running");
 });
+Step("Lights: which look is in charge at a time", () =>
+{
+    var slots = new List<LightSlot>
+    {
+        new(LightingService.ParseHhmm("0700"), new LightLook("Solid color", "00FF00")),
+        new(LightingService.ParseHhmm("1200"), new LightLook("Rainbow wave", "000000")),
+        new(LightingService.ParseHhmm("1900"), new LightLook("Off", "000000")),
+    };
+    string At(string t) => LightingService.CurrentSlot(slots, TimeSpan.FromMinutes(LightingService.ParseHhmm(t)))!.Look.Effect;
+    var cases = new Dictionary<string, string> { ["0000"] = "Off", ["0659"] = "Off", ["0700"] = "Solid color", ["1159"] = "Solid color", ["1200"] = "Rainbow wave", ["1859"] = "Rainbow wave", ["1900"] = "Off", ["2359"] = "Off" };
+    foreach (var (t, want) in cases) if (At(t) != want) throw new Exception($"{t}: got {At(t)}, wanted {want}");
+    if (LightingService.ParseHhmm("2460") != -1 || LightingService.ParseHhmm("19:30") != 1170) throw new Exception("time parsing");
+});
+Step("Lights: reading OpenRGB's device list and picking effects", () =>
+{
+    var sample = "0: Razer Basilisk V3\n  Type:           Mouse\n  Modes: Direct Off Static [Breathing] \"Spectrum Cycle\" Reactive\n  Zones: Logo \"Scroll Wheel\"\n"
+               + "4: A620AM C\n  Type:           Motherboard\n  Modes: [Direct] Static Breathing Blinking \"Color Cycle\" Flashing\n";
+    var devices = LightingService.ParseDeviceList(sample);
+    if (devices.Count != 2 || devices[0].Name != "Razer Basilisk V3" || devices[1].Index != 4) throw new Exception("devices: " + string.Join("|", devices.Select(d => d.Index + ":" + d.Name)));
+    if (!devices[0].Modes.Contains("Spectrum Cycle") || !devices[0].Modes.Contains("Breathing") || devices[1].Modes.Count != 6) throw new Exception("modes: " + string.Join(",", devices[0].Modes) + " / " + string.Join(",", devices[1].Modes));
+    if (LightingService.PickMode("Color cycle", devices[0].Modes) != "Spectrum Cycle" || LightingService.PickMode("Color cycle", devices[1].Modes) != "Color Cycle") throw new Exception("color cycle mapping");
+    if (LightingService.PickMode("Solid color", devices[1].Modes) != "Direct" || LightingService.PickMode("Starlight", devices[1].Modes) != null) throw new Exception("solid/starlight mapping");
+    var (args, fallbacks) = LightingService.BuildApplyArgs(new LightLook("Starlight", "ff0000", 30, 80), devices);
+    Console.WriteLine("      " + args);
+    if (fallbacks.Count != 2 || !args.Contains("-d 4 -m \"Direct\" -c FF0000 -s 30 -b 80")) throw new Exception("starlight fallback args");
+    var (offArgs, _) = LightingService.BuildApplyArgs(new LightLook("Off", "00FF00"), devices);
+    Console.WriteLine("      " + offArgs);
+    if (!offArgs.Contains("-d 0 -m \"Direct\" -c 000000") || !offArgs.Contains("-d 4 -m \"Direct\" -c 000000")) throw new Exception("off args");
+    var (cycleArgs, _) = LightingService.BuildApplyArgs(new LightLook("Color cycle", "00FF00", 70), devices);
+    if (cycleArgs.Contains("-c ")) throw new Exception("color cycle shouldn't send a color: " + cycleArgs);
+});
+Step("Lights: settings file and schedule task", () =>
+{
+    var saved = LightingService.LoadConfig();
+    try
+    {
+        var c = new LightsConfig { Enabled = true, LastLook = new LightLook("Breathing", "0000FF", 40, 90),
+            Slots = new() { new(1140, new LightLook("Off", "000000")), new(420, new LightLook("Solid color", "00FF00")), new(720, new LightLook("Rainbow wave", "000000", 60)) } };
+        Console.WriteLine("      OpenRGB: " + (LightingService.FindOpenRgb() ?? "(not installed on this machine)") + "; server up: " + LightingService.IsServerUp());
+        Console.WriteLine("      " + LightingService.SetSchedule(c));
+        var back = LightingService.LoadConfig();
+        if (back.Slots.Count != 3 || back.Slots[0].Minute != 420 || back.LastLook.Effect != "Breathing" || !LightingService.ScheduleTaskExists())
+            throw new Exception("schedule didn't save or read back");
+        Console.WriteLine("      hand-made OpenRGB tasks: " + LightingService.HandMadeTasks().Count);
+        c.Enabled = false;
+        Console.WriteLine("      " + LightingService.SetSchedule(c));
+        if (LightingService.ScheduleTaskExists()) throw new Exception("task not removed");
+    }
+    finally { LightingService.SaveConfig(saved); }
+});
 var progress = new Progress<(double, string)>(p => Console.WriteLine($"      .. {p.Item2}"));
 var drive = BenchmarkService.TestableDrives().FirstOrDefault();
 Console.WriteLine("Drives: " + string.Join(", ", BenchmarkService.TestableDrives().Select(d => d.Text)));

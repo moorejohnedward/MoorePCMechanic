@@ -31,6 +31,10 @@ Built for video calls on a wireless headset. **Audio Guard** keeps your chosen h
 
 **Fix printer** (top of the window) brings printers back online, moves printers that lose their connection when they're switched off (WSD auto-detect or USB) to the printer's fixed network address, turns off Windows' SNMP status check that leaves printers stuck "offline", restarts the print service and clears stuck jobs, all in one click. Tick **Printer guard** on the Printers tab to have it check every 5 minutes on its own, so a printer that's turned off every night works again a few minutes after it's turned back on.
 
+## Lights (v0.9)
+
+**LED control** through the free OpenRGB app (motherboard light headers, Razer, Logitech, Corsair and more). Pick an effect (solid, breathing, color cycle, rainbow wave, flashing, starlight, off), a color, speed and brightness, and **Apply look**. Build a **schedule** of looks by time of day (for example 0700 green, 1900 off) and tick it to run every day; it also puts the right look back after sign-in and when the PC wakes. Click **Set up OpenRGB** once so OpenRGB starts in the tray at sign-in with its server on.
+
 ## What's in Phase 1 (v0.1)
 
 - **Overview** - live tiles for CPU, GPU, video memory, system memory and the hottest drive, plus a full hardware inventory: exact CPU, motherboard and BIOS, every RAM stick with slot, part number and speed, GPU with VRAM and driver version, drives with health and free space, USB controllers (shows add-in cards), network.

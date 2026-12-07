@@ -80,6 +80,7 @@ public partial class MainWindow : Window
         ShowPauseState();
         InitSystemCheck();
         InitPrinters();
+        InitLights();
         _ = CheckForUpdateQuietlyAsync();
         await RunInventoryAsync();
     }

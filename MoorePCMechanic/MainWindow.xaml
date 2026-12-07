@@ -880,6 +880,123 @@
                 </Grid>
             </TabItem>
 
+            <!-- Lights (RGB through OpenRGB) -->
+            <TabItem Header="Lights" x:Name="LightsTab">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,14,0,0">
+                <StackPanel>
+
+                    <DockPanel Margin="0,0,0,12" LastChildFill="True">
+                        <Button x:Name="BtnLightsApply" DockPanel.Dock="Left" Style="{StaticResource AccentButton}" Click="BtnLightsApply_Click"
+                                ToolTip="Put the look below on every light OpenRGB controls">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE706;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="Apply look"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="BtnLightsOff" DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Click="BtnLightsOff_Click" Margin="8,0,0,0"
+                                ToolTip="Turn every light off">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE708;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="Lights off"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="BtnLightsSetup" DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Click="BtnLightsSetup_Click" Margin="8,0,0,0"
+                                ToolTip="Make OpenRGB start at sign-in in the tray with its server on. The motherboard's fan lights only hold a color while OpenRGB keeps running.">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE713;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="Set up OpenRGB"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="BtnOpenRgb" DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Click="BtnOpenRgb_Click" Margin="8,0,0,0"
+                                ToolTip="Open OpenRGB's own window (or its download page if it isn't installed)">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE8A7;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock x:Name="BtnOpenRgbText" Text="Open OpenRGB"/>
+                            </StackPanel>
+                        </Button>
+                        <StackPanel VerticalAlignment="Center" Margin="12,0,0,0">
+                            <TextBlock x:Name="LightsStatus" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Text="Looking for OpenRGB…"/>
+                            <ProgressBar x:Name="LightsProgress" Margin="0,6,0,0" IsIndeterminate="True" Visibility="Collapsed" MaxWidth="420" HorizontalAlignment="Left"/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <!-- The look -->
+                    <Border Style="{StaticResource Panel}" Padding="14,10" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock FontWeight="SemiBold" Text="Look" Margin="0,0,0,8"/>
+                            <WrapPanel>
+                                <TextBlock Text="Effect" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <ComboBox x:Name="LightsEffectPick" Width="150" VerticalAlignment="Center" Margin="0,0,18,0" SelectionChanged="LightsEffect_Changed"/>
+                                <TextBlock Text="Color" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <ItemsControl x:Name="LightsSwatches" VerticalAlignment="Center">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                </ItemsControl>
+                                <TextBlock Text="#" VerticalAlignment="Center" Margin="10,0,2,0" Foreground="{StaticResource MutedBrush}"/>
+                                <TextBox x:Name="LightsHex" Width="76" VerticalAlignment="Center" MaxLength="7" TextChanged="LightsHex_TextChanged"
+                                         ToolTip="Any color as a 6-digit hex code, like 00FF00 for green"/>
+                                <Border x:Name="LightsColorPreview" Width="26" Height="26" CornerRadius="4" Margin="8,0,0,0" VerticalAlignment="Center"
+                                        BorderBrush="{StaticResource MutedBrush}" BorderThickness="1"/>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,10,0,0">
+                                <TextBlock Text="Speed" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <Slider x:Name="LightsSpeed" Width="170" Minimum="0" Maximum="100" Value="50" VerticalAlignment="Center"
+                                        ToolTip="How fast breathing, cycles and waves move"/>
+                                <TextBlock Text="Brightness" VerticalAlignment="Center" Margin="24,0,8,0"/>
+                                <Slider x:Name="LightsBrightness" Width="170" Minimum="0" Maximum="100" Value="100" VerticalAlignment="Center"
+                                        ToolTip="Only some devices have a brightness setting"/>
+                            </WrapPanel>
+                            <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                       Text="Each device gets the closest effect it has (Razer and Gigabyte name them differently). A device without that effect shows the plain color. Color cycle and Rainbow wave make their own colors."/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Schedule -->
+                    <Border Style="{StaticResource Panel}" Padding="14,10" Margin="0,0,0,12">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <TextBlock FontWeight="SemiBold" Text="Schedule" VerticalAlignment="Center"/>
+                                <CheckBox x:Name="LightsAutoCheck" Content="Run this schedule every day" Foreground="{StaticResource TextBrush}"
+                                          VerticalAlignment="Center" Margin="16,0,0,0" Click="LightsAutoCheck_Click"
+                                          ToolTip="Windows Task Scheduler switches the look at each time, with no window, and puts the right one back after sign-in and when the PC wakes"/>
+                            </DockPanel>
+                            <ListBox x:Name="LightsSlotList" Height="150" SelectionChanged="LightsSlotList_SelectionChanged"
+                                     Background="Transparent" BorderThickness="1" BorderBrush="{StaticResource MutedBrush}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal" Margin="2,3">
+                                            <TextBlock Text="{Binding Time}" Width="56" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            <Border Width="18" Height="18" CornerRadius="3" Background="{Binding Swatch}" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding Text}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <WrapPanel Margin="0,10,0,0">
+                                <TextBlock Text="At" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <ComboBox x:Name="LightsSlotTime" Width="90" IsEditable="True" VerticalAlignment="Center" Margin="0,0,10,0"
+                                          ToolTip="24-hour time, like 0700 or 1930"/>
+                                <Button Style="{StaticResource GhostButton}" Content="Use the look above at this time" Click="BtnLightsAddSlot_Click" Margin="0,0,8,0"
+                                        ToolTip="Adds a row, or changes the row that already has this time"/>
+                                <Button Style="{StaticResource GhostButton}" Content="Remove selected" Click="BtnLightsRemoveSlot_Click" Margin="0,0,8,0"/>
+                                <Button Style="{StaticResource AccentButton}" Content="Save schedule" Click="BtnLightsSaveSchedule_Click"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="LightsAutoInfo" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Panel}" Padding="14,10" Margin="0,0,0,8">
+                        <StackPanel>
+                            <TextBlock FontWeight="SemiBold" Text="What happened" Margin="0,0,0,6"/>
+                            <TextBox x:Name="LightsLog" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="180" VerticalScrollBarVisibility="Auto"
+                                     Background="Transparent" BorderThickness="0" Foreground="{StaticResource MutedBrush}" Text="Nothing yet."/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
             <!-- Drivers -->
             <TabItem Header="Drivers" x:Name="DriversTab">
                 <Grid Margin="0,14,0,0">

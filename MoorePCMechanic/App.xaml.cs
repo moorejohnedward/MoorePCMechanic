@@ -29,6 +29,16 @@ public partial class App : Application
             return;
         }
 
+        // Lights schedule (Windows Task Scheduler runs "MoorePCMechanic.exe --lights-auto"): no window.
+        // Applies the look for the current time from Documents\Moore PC Mechanic\lights.json.
+        if (e.Args.Contains("--lights-auto"))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            base.OnStartup(e);
+            Task.Run(LightingService.RunAuto).ContinueWith(_ => Dispatcher.Invoke(() => Shutdown()));
+            return;
+        }
+
         // Security pause ran out (Windows Task Scheduler runs "MoorePCMechanic.exe --resume-security"): no main window.
         if (e.Args.Contains("--resume-security"))
         {
