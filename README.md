@@ -33,7 +33,7 @@ Built for video calls on a wireless headset. **Audio Guard** keeps your chosen h
 
 ## Lights (v0.9)
 
-**Lights on / Lights off** for RGB through the free OpenRGB app (motherboard light headers, Razer, Logitech, Corsair and more). Save a look in OpenRGB (Save Profile, for example "On" and "Off"), pick your Day and Night looks on the Lights tab, and tick the schedule to switch them every day (default off at 1900, on at 0700). It also puts the right look back after sign-in and when the PC wakes.
+**LED control** through the free OpenRGB app (motherboard light headers, Razer, Logitech, Corsair and more). Pick an effect (solid, breathing, color cycle, rainbow wave, flashing, starlight, off), a color, speed and brightness, and **Apply look**. Build a **schedule** of looks by time of day (for example 0700 green, 1900 off) and tick it to run every day; it also puts the right look back after sign-in and when the PC wakes. Click **Set up OpenRGB** once so OpenRGB starts in the tray at sign-in with its server on.
 
 ## What's in Phase 1 (v0.1)
 

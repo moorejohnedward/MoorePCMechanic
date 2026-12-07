@@ -1,31 +1,116 @@
 using System.Diagnostics;
 using System.IO;
+using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 namespace MoorePCMechanic.Services;
 
-/// <summary>What the Lights tab shows about OpenRGB and the schedule.</summary>
-public sealed record LightsSchedule(bool On, int OffMinute, int OnMinute, string DayProfile, string NightProfile);
+/// <summary>One lighting look: an effect, a color (hex RRGGBB), speed and brightness (0-100).</summary>
+public sealed record LightLook(string Effect, string Color, int Speed = 50, int Brightness = 100)
+{
+    public string Describe() => LightingService.UsesColor(Effect) ? $"{Effect}, #{Color.ToUpperInvariant()}" : Effect;
+}
+
+/// <summary>One row of the schedule: from this time of day (minutes after midnight) use this look.</summary>
+public sealed record LightSlot(int Minute, LightLook Look);
+
+/// <summary>Saved in Documents\Moore PC Mechanic\lights.json.</summary>
+public sealed class LightsConfig
+{
+    public bool Enabled { get; set; }
+    public List<LightSlot> Slots { get; set; } = new();
+    public LightLook LastLook { get; set; } = new("Solid color", "00FF00");
+
+    public static LightsConfig Default() => new()
+    {
+        Enabled = false,
+        Slots = new() { new(7 * 60, new("Solid color", "00FF00")), new(19 * 60, new("Off", "000000")) },
+    };
+}
+
+/// <summary>A device as OpenRGB reports it (its index in this run, its name and the effects it supports).</summary>
+public sealed record RgbDevice(int Index, string Name, List<string> Modes);
 
 /// <summary>
-/// RGB lights through OpenRGB (free, open source, one app for the motherboard, Razer, Logitech, Corsair and more).
-/// The app doesn't talk to the lights itself: it runs OpenRGB's command line with a saved profile
-/// ("OpenRGB.exe --noautoconnect --profile Off"), hidden. The schedule is one Windows task that runs
-/// "MoorePCMechanic.exe --lights-auto ..." at the off time, the on time, after sign-in and after the PC wakes,
-/// and each run works out from the clock whether the lights should be on or off right now.
+/// RGB lights through OpenRGB (free, open source: motherboard light headers, Razer, Logitech, Corsair and more).
+///
+/// How it works, and why: some controllers (the motherboard's ARGB headers on SHOP-DESK) only hold a color while
+/// OpenRGB keeps running. So OpenRGB runs in the tray with its local server on ("--server --startminimized"), and the
+/// app sends it commands through OpenRGB's own command line, which connects to that running copy instead of starting a
+/// second one. The schedule is one Windows task that runs "MoorePCMechanic.exe --lights-auto" at every scheduled time,
+/// after sign-in and after the PC wakes; each run reads lights.json and applies whichever look belongs to the current time.
 /// </summary>
 public static class LightingService
 {
     public const string TaskName = @"Moore PC Mechanic\Lights schedule";
-    public const string DefaultDayProfile = "On";
-    public const string DefaultNightProfile = "Off";
     public const string DownloadPage = "https://openrgb.org/releases.html";
+    public const int ServerPort = 6742;
+
+    /// <summary>The effects offered in the app, in menu order.</summary>
+    public static readonly string[] Effects = { "Solid color", "Breathing", "Color cycle", "Rainbow wave", "Flashing", "Starlight", "Off" };
+
+    /// <summary>Quick color swatches: name and hex.</summary>
+    public static readonly (string Name, string Hex)[] Swatches =
+    {
+        ("Red", "FF0000"), ("Orange", "FF6000"), ("Yellow", "FFD000"), ("Green", "00FF00"), ("Cyan", "00FFFF"),
+        ("Blue", "0000FF"), ("Purple", "8000FF"), ("Pink", "FF00A0"), ("White", "FFFFFF"),
+    };
+
+    /// <summary>
+    /// For each app effect, the OpenRGB mode names that mean the same thing on different brands, best first
+    /// (Razer says "Spectrum Cycle", Gigabyte says "Color Cycle"). Matching is case-insensitive.
+    /// "Direct" comes first for Solid color because the motherboard headers only follow Direct reliably.
+    /// </summary>
+    private static readonly Dictionary<string, string[]> ModeNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Solid color"]  = new[] { "Direct", "Static", "Custom" },
+        ["Breathing"]    = new[] { "Breathing", "Breathe", "Pulse", "Pulsing" },
+        ["Color cycle"]  = new[] { "Spectrum Cycle", "Color Cycle", "Colour Cycle", "Spectrum", "Cycle", "Rainbow" },
+        ["Rainbow wave"] = new[] { "Rainbow Wave", "Wave", "Rainbow", "Spectrum Wave", "Color Wave", "Swirl", "Spectrum Cycle", "Color Cycle" },
+        ["Flashing"]     = new[] { "Flashing", "Blinking", "Flash", "Blink", "Strobe", "Strobing" },
+        ["Starlight"]    = new[] { "Starlight", "Twinkle", "Starry Night", "Random", "Stack" },
+        ["Off"]          = new[] { "Direct", "Off", "Static" },
+    };
+
+    /// <summary>Effects that take the chosen color (the cycles and waves make their own colors).</summary>
+    public static bool UsesColor(string effect) =>
+        !effect.Equals("Color cycle", StringComparison.OrdinalIgnoreCase) && !effect.Equals("Rainbow wave", StringComparison.OrdinalIgnoreCase);
+
     private static string HistoryFile => Path.Combine(AppEnv.DataFolder, "lights-history.txt");
+    private static string ConfigFile => Path.Combine(AppEnv.DataFolder, "lights.json");
 
     // =====================================================================
-    //  Finding OpenRGB and its profiles
+    //  Saved settings
+    // =====================================================================
+
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    public static LightsConfig LoadConfig()
+    {
+        try
+        {
+            if (File.Exists(ConfigFile))
+            {
+                var c = JsonSerializer.Deserialize<LightsConfig>(File.ReadAllText(ConfigFile), Json);
+                if (c != null && c.Slots != null) return c;
+            }
+        }
+        catch { }
+        return LightsConfig.Default();
+    }
+
+    public static void SaveConfig(LightsConfig c)
+    {
+        Directory.CreateDirectory(AppEnv.DataFolder);
+        c.Slots = c.Slots.OrderBy(s => s.Minute).ToList();
+        File.WriteAllText(ConfigFile, JsonSerializer.Serialize(c, Json));
+    }
+
+    // =====================================================================
+    //  Finding and starting OpenRGB
     // =====================================================================
 
     /// <summary>Full path of OpenRGB.exe, or null if it isn't installed.</summary>
@@ -59,107 +144,208 @@ public static class LightingService
         return candidates.FirstOrDefault(File.Exists);
     }
 
-    /// <summary>OpenRGB keeps its settings and saved profiles here (per Windows user).</summary>
-    public static string ConfigFolder =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenRGB");
+    private static string RequireOpenRgb() =>
+        FindOpenRgb() ?? throw new InvalidOperationException("OpenRGB isn't installed. Click Get OpenRGB, install it, then click Set up OpenRGB.");
 
-    /// <summary>Names of the profiles saved in OpenRGB (the .orp files), sorted.</summary>
-    public static List<string> Profiles()
+    /// <summary>True when OpenRGB's local server is answering on 127.0.0.1:6742.</summary>
+    public static bool IsServerUp()
     {
-        var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            if (Directory.Exists(ConfigFolder))
-                foreach (var f in Directory.EnumerateFiles(ConfigFolder, "*.orp", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 2, IgnoreInaccessible = true }))
-                    names.Add(Path.GetFileNameWithoutExtension(f));
+            using var tcp = new TcpClient();
+            return tcp.ConnectAsync("127.0.0.1", ServerPort).Wait(700) && tcp.Connected;
         }
-        catch { }
-        return names.ToList();
+        catch { return false; }
     }
 
-    // =====================================================================
-    //  Switching the lights
-    // =====================================================================
-
-    /// <summary>Loads a saved OpenRGB profile onto every device in it, with no window. Returns a sentence for the status line.</summary>
-    public static string Apply(string profile, string who = "You")
+    public static bool IsOpenRgbRunning()
     {
-        var exe = FindOpenRgb() ?? throw new InvalidOperationException("OpenRGB isn't installed. Get it from openrgb.org, then save an \"On\" and an \"Off\" profile in it.");
-        if (string.IsNullOrWhiteSpace(profile)) throw new InvalidOperationException("Pick an OpenRGB profile first.");
-        if (Profiles().Count > 0 && !Profiles().Contains(profile, StringComparer.OrdinalIgnoreCase))
-            throw new InvalidOperationException($"OpenRGB has no profile called \"{profile}\". Save one in OpenRGB (Save Profile), then pick it here.");
-
-        var sw = Stopwatch.StartNew();
-        var closed = CloseOpenRgbWindow();
-        if (closed) WriteHistory($"{who}: closed the open OpenRGB window first (while it's open it keeps control of the motherboard lights)");
-        var (code, output) = Run(exe, $"--noautoconnect --profile \"{profile}\"", 90);
-        var said = output.Trim();
-        // OpenRGB prints "Profile loaded successfully" or "Profile failed to load". Its device-detection log can mention
-        // other failures (a controller it can't reach) on a normal run, so only the profile line counts.
-        bool failed = code == -1 || said.Contains("failed to load", StringComparison.OrdinalIgnoreCase);
-        var line = failed
-            ? $"{who}: \"{profile}\" didn't load ({(code == -1 ? "OpenRGB took too long" : FirstLine(said))})"
-            : $"{who}: lights set to \"{profile}\" ({sw.Elapsed.TotalSeconds:0} s)";
-        WriteHistory(line);
-        if (failed) throw new InvalidOperationException(line);
-        return $"Lights set to \"{profile}\".";
+        var ps = Process.GetProcessesByName("OpenRGB");
+        foreach (var p in ps) p.Dispose();
+        return ps.Length > 0;
     }
 
     /// <summary>
-    /// Closes OpenRGB's own window if it's running. While it's open it keeps sending its colors to the motherboard's
-    /// light headers, so a profile loaded from the command line works on the Razer gear but not on the case fans.
-    /// Asks it to close first (like clicking X); only ends it if it's still there after 5 seconds (for example
-    /// minimized to the tray). Returns true if anything was closed.
+    /// Makes sure OpenRGB is running in the tray with its server on. If it's running without the server (opened from
+    /// the Start menu), it's closed and started again with it, because a second copy can't take over the motherboard
+    /// lights from the first. Returns a note for the history, or null if it was already fine.
     /// </summary>
-    public static bool CloseOpenRgbWindow()
+    public static string? EnsureServer()
     {
-        bool any = false;
-        foreach (var p in Process.GetProcessesByName("OpenRGB"))
+        if (IsServerUp()) return null;
+        var exe = RequireOpenRgb();
+        string note;
+        if (IsOpenRgbRunning())
         {
-            try
+            foreach (var p in Process.GetProcessesByName("OpenRGB"))
             {
-                if (p.Id == Environment.ProcessId) continue;
-                any = true;
-                if (p.MainWindowHandle != IntPtr.Zero) p.CloseMainWindow();
-                if (!p.WaitForExit(5000)) { p.Kill(); p.WaitForExit(5000); }
+                try { p.Kill(); p.WaitForExit(5000); } catch { }
+                finally { p.Dispose(); }
             }
-            catch { }
-            finally { p.Dispose(); }
+            Thread.Sleep(1500);
+            note = "restarted OpenRGB with its server on (it was open without it)";
         }
-        if (any) Thread.Sleep(1000); // give the USB lighting controllers a moment to be free
-        return any;
+        else note = "started OpenRGB in the tray";
+
+        Process.Start(new ProcessStartInfo(exe, "--server --startminimized") { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! });
+        var sw = Stopwatch.StartNew();
+        while (sw.Elapsed < TimeSpan.FromSeconds(45) && !IsServerUp()) Thread.Sleep(500);
+        if (!IsServerUp()) throw new InvalidOperationException("OpenRGB started but its server didn't answer within 45 seconds.");
+        Thread.Sleep(8000); // the server opens before it has finished finding every device
+        return note;
     }
 
-    /// <summary>Starts OpenRGB's own window, to make or change profiles.</summary>
+    /// <summary>
+    /// The "Set up OpenRGB" button: OpenRGB starts at sign-in, minimized to the tray, with its server on, and is
+    /// started that way now. Uses OpenRGB's own --autostart-enable.
+    /// </summary>
+    public static string SetUpOpenRgb()
+    {
+        var exe = RequireOpenRgb();
+        var (code, output) = Run(exe, "--noautoconnect --nodetect --autostart-enable \"--server --startminimized\"", 60);
+        if (code == -1) throw new InvalidOperationException("OpenRGB didn't answer when turning on start at sign-in.");
+        var note = EnsureServer();
+        WriteHistory("Set up OpenRGB: starts at sign-in in the tray with its server on" + (note != null ? "; " + note : ""));
+        return "OpenRGB now starts at sign-in in the tray with its server on, and it's running now.";
+    }
+
+    // =====================================================================
+    //  Devices and effects
+    // =====================================================================
+
+    /// <summary>Reads "OpenRGB -ld" output: "0: Razer Firefly" then "  Modes: Direct Static \"Spectrum Cycle\" [Breathing]".</summary>
+    public static List<RgbDevice> ParseDeviceList(string output)
+    {
+        var list = new List<RgbDevice>();
+        RgbDevice? current = null;
+        foreach (var raw in output.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            var head = Regex.Match(line, @"^(\d+): (.+)$");
+            if (head.Success)
+            {
+                current = new RgbDevice(int.Parse(head.Groups[1].Value), head.Groups[2].Value.Trim(), new List<string>());
+                list.Add(current);
+                continue;
+            }
+            var modes = Regex.Match(line, @"^\s+Modes:(.*)$");
+            if (modes.Success && current != null)
+                foreach (Match m in Regex.Matches(modes.Groups[1].Value, "\\[?\"([^\"]+)\"\\]?|\\[?([^\\s\\[\\]\"]+)\\]?"))
+                    current.Modes.Add(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value);
+        }
+        return list;
+    }
+
+    /// <summary>The devices OpenRGB controls, with their effects (asks the running copy).</summary>
+    public static List<RgbDevice> Devices()
+    {
+        var exe = RequireOpenRgb();
+        EnsureServer();
+        var (code, output) = Run(exe, "-ld", 60);
+        if (code == -1) throw new InvalidOperationException("OpenRGB didn't answer when listing devices.");
+        return ParseDeviceList(output);
+    }
+
+    /// <summary>The device's mode for an app effect, or null if it has nothing like it.</summary>
+    public static string? PickMode(string effect, IEnumerable<string> deviceModes)
+    {
+        var modes = deviceModes.ToList();
+        if (!ModeNames.TryGetValue(effect, out var wanted)) wanted = new[] { effect };
+        foreach (var w in wanted)
+        {
+            var hit = modes.FirstOrDefault(m => m.Equals(w, StringComparison.OrdinalIgnoreCase));
+            if (hit != null) return hit;
+        }
+        return null;
+    }
+
+    /// <summary>Builds the command line for one look across all devices: -d 0 -m "Breathing" -c 00FF00 -s 50 -b 100 -d 1 ...</summary>
+    public static (string Args, List<string> Fallbacks) BuildApplyArgs(LightLook look, IEnumerable<RgbDevice> devices)
+    {
+        var sb = new StringBuilder();
+        var fallbacks = new List<string>();
+        bool off = look.Effect.Equals("Off", StringComparison.OrdinalIgnoreCase);
+        var color = off ? "000000" : NormalizeHex(look.Color) ?? "FFFFFF";
+        foreach (var d in devices)
+        {
+            var mode = PickMode(look.Effect, d.Modes);
+            var effect = look.Effect;
+            if (mode == null) // nothing like it on this device: plain color instead
+            {
+                mode = PickMode("Solid color", d.Modes);
+                effect = "Solid color";
+                fallbacks.Add(d.Name);
+            }
+            sb.Append($" -d {d.Index}");
+            if (mode != null) sb.Append($" -m \"{mode}\"");
+            bool offMode = off && mode != null && mode.Equals("Off", StringComparison.OrdinalIgnoreCase);
+            if (!offMode && (UsesColor(effect) || off)) sb.Append($" -c {color}");
+            sb.Append($" -s {Math.Clamp(look.Speed, 0, 100)} -b {Math.Clamp(off ? 100 : look.Brightness, 0, 100)}");
+        }
+        return (sb.ToString().Trim(), fallbacks);
+    }
+
+    /// <summary>Puts one look on every device. Returns a sentence for the status line.</summary>
+    public static string Apply(LightLook look, string who = "You")
+    {
+        var exe = RequireOpenRgb();
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            var note = EnsureServer();
+            if (note != null) WriteHistory($"{who}: {note}");
+            var devices = Devices();
+            if (devices.Count == 0) throw new InvalidOperationException("OpenRGB didn't find any lighting devices.");
+            var (args, fallbacks) = BuildApplyArgs(look, devices);
+            var (code, output) = Run(exe, args, 90);
+            if (code == -1) throw new InvalidOperationException("OpenRGB took too long to answer.");
+            var extra = fallbacks.Count == 0 ? "" : $" ({string.Join(", ", fallbacks)} can't do {look.Effect.ToLowerInvariant()}, so they show the plain color)";
+            WriteHistory($"{who}: {look.Describe()} on {devices.Count} device{(devices.Count == 1 ? "" : "s")}{extra} ({sw.Elapsed.TotalSeconds:0} s)");
+            return $"Lights set to {look.Describe()}.{extra}";
+        }
+        catch (Exception ex)
+        {
+            WriteHistory($"{who}: {look.Describe()} didn't work: {ex.Message}");
+            throw;
+        }
+    }
+
+    /// <summary>Starts OpenRGB's own window (or opens the download page if it isn't installed).</summary>
     public static void OpenOpenRgb()
     {
         var exe = FindOpenRgb();
         try
         {
             Process.Start(exe != null
-                ? new ProcessStartInfo(exe) { UseShellExecute = true }
+                ? new ProcessStartInfo(exe, IsServerUp() ? "" : "--server") { UseShellExecute = true }
                 : new ProcessStartInfo(DownloadPage) { UseShellExecute = true });
         }
         catch { }
+    }
+
+    public static string? NormalizeHex(string? s)
+    {
+        s = (s ?? "").Trim().TrimStart('#');
+        return Regex.IsMatch(s, "^[0-9a-fA-F]{6}$") ? s.ToUpperInvariant() : null;
     }
 
     // =====================================================================
     //  The schedule
     // =====================================================================
 
-    /// <summary>True when the lights should be off at <paramref name="now"/>. Handles windows that cross midnight (1900 to 0700).</summary>
-    public static bool IsNight(TimeSpan now, int offMinute, int onMinute)
+    /// <summary>The slot in charge at <paramref name="now"/>: the latest one at or before now, or yesterday's last one.</summary>
+    public static LightSlot? CurrentSlot(IReadOnlyList<LightSlot> slots, TimeSpan now)
     {
-        int m = (int)now.TotalMinutes % 1440;
-        if (offMinute == onMinute) return false;
-        return offMinute < onMinute
-            ? m >= offMinute && m < onMinute           // e.g. off 0100, on 0700
-            : m >= offMinute || m < onMinute;          // e.g. off 1900, on 0700 (crosses midnight)
+        if (slots.Count == 0) return null;
+        var sorted = slots.OrderBy(s => s.Minute).ToList();
+        double m = now.TotalMinutes % 1440;
+        return sorted.LastOrDefault(s => s.Minute <= m) ?? sorted[^1];
     }
 
     /// <summary>"1900" -> 1140 minutes. Returns -1 when it isn't a 24-hour time.</summary>
     public static int ParseHhmm(string? s)
     {
+        s = s?.Trim().Replace(":", "");
         if (s == null || !Regex.IsMatch(s, @"^\d{3,4}$")) return -1;
         int v = int.Parse(s), h = v / 100, mi = v % 100;
         return h < 24 && mi < 60 ? h * 60 + mi : -1;
@@ -167,84 +353,56 @@ public static class LightingService
 
     public static string Hhmm(int minute) => $"{minute / 60:00}{minute % 60:00}";
 
-    /// <summary>Builds the task's arguments: --lights-auto --off 1900 --on 0700 --day "On" --night "Off".</summary>
-    public static string BuildArgs(int offMinute, int onMinute, string day, string night) =>
-        $"--lights-auto --off {Hhmm(offMinute)} --on {Hhmm(onMinute)} --day \"{day}\" --night \"{night}\"";
-
-    /// <summary>Reads --off/--on/--day/--night back out of the command line (the task's arguments or this run's).</summary>
-    public static LightsSchedule ParseArgs(IReadOnlyList<string> args)
-    {
-        string? Val(string key)
-        {
-            for (int i = 0; i < args.Count - 1; i++)
-                if (args[i].Equals(key, StringComparison.OrdinalIgnoreCase)) return args[i + 1];
-            return null;
-        }
-        int off = ParseHhmm(Val("--off")), on = ParseHhmm(Val("--on"));
-        return new LightsSchedule(true, off < 0 ? 19 * 60 : off, on < 0 ? 7 * 60 : on,
-                                  Val("--day") ?? DefaultDayProfile, Val("--night") ?? DefaultNightProfile);
-    }
-
-    /// <summary>What the scheduled task runs, with no window: picks the day or night profile from the clock and loads it.</summary>
-    public static void RunAuto(IReadOnlyList<string> args)
+    /// <summary>What the scheduled task runs, with no window: applies the look for the current time from lights.json.</summary>
+    public static void RunAuto()
     {
         try
         {
-            var s = ParseArgs(args);
-            // 30 seconds of slack, so a run that starts a moment before the switch time still picks the new look.
-            bool night = IsNight(DateTime.Now.AddSeconds(30).TimeOfDay, s.OffMinute, s.OnMinute);
-            Apply(night ? s.NightProfile : s.DayProfile, "Lights schedule");
+            var c = LoadConfig();
+            // 30 seconds of slack, so a run that starts a moment before a switch time still picks the new look.
+            var slot = CurrentSlot(c.Slots, DateTime.Now.AddSeconds(30).TimeOfDay);
+            if (slot == null) return;
+            Apply(slot.Look, $"Schedule ({Hhmm(slot.Minute)})");
         }
-        catch (Exception ex)
-        {
-            if (!ex.Message.StartsWith("Lights schedule:")) WriteHistory("Lights schedule stopped with an error: " + ex.Message);
-        }
+        catch { } // Apply already wrote the reason to the history
     }
 
-    public static LightsSchedule GetSchedule()
-    {
-        var (code, xml) = Run("schtasks.exe", $"/Query /TN \"{TaskName}\" /XML", 30);
-        if (code != 0) return new LightsSchedule(false, 19 * 60, 7 * 60, DefaultDayProfile, DefaultNightProfile);
-        var m = Regex.Match(xml, @"<Arguments>(.*?)</Arguments>", RegexOptions.Singleline);
-        var argText = System.Net.WebUtility.HtmlDecode(m.Success ? m.Groups[1].Value : "");
-        return ParseArgs(SplitArgs(argText));
-    }
+    public static bool ScheduleTaskExists() => Run("schtasks.exe", $"/Query /TN \"{TaskName}\"", 30).Code == 0;
 
     /// <summary>
-    /// Creates (or removes) the Lights schedule task. It runs as you while you're signed in, at the off time, at the on time,
-    /// a minute after sign-in and 15 seconds after the PC wakes from sleep (lights often reset on wake). If the PC was off at
-    /// the switch time, it runs as soon as it's back. Also removes the "RGB On/Off" tasks made by hand in PowerShell, so the
-    /// two don't fight. Needs admin.
+    /// Saves the schedule and creates (or removes) the task. The task runs as you while you're signed in, at every
+    /// scheduled time, a minute after sign-in and 15 seconds after the PC wakes. If the PC was off at a switch time, it
+    /// runs as soon as it's back. Also removes hand-made tasks that run OpenRGB (the PowerShell "RGB Schedule"), so two
+    /// schedules don't fight. Needs admin.
     /// </summary>
-    public static string SetSchedule(bool on, int offMinute, int onMinute, string day, string night)
+    public static string SetSchedule(LightsConfig config)
     {
+        if (config.Enabled && config.Slots.Count == 0) throw new InvalidOperationException("Add at least one time to the schedule first.");
+        if (config.Slots.Select(s => s.Minute).Distinct().Count() != config.Slots.Count) throw new InvalidOperationException("Two rows have the same time. Remove one.");
+        SaveConfig(config);
         var replaced = RemoveHandMadeTasks();
-        if (!on)
+        if (!config.Enabled)
         {
             Run("schtasks.exe", $"/Delete /TN \"{TaskName}\" /F", 30);
-            return "Lights schedule turned off." + Replaced(replaced);
+            return "Schedule saved and turned off." + Replaced(replaced);
         }
-        if (offMinute == onMinute) throw new InvalidOperationException("The off and on times are the same. Pick two different times.");
 
         var exe = UpdateService.CurrentExePath;
         var user = System.Security.Principal.WindowsIdentity.GetCurrent().Name;
         string Esc(string s) => System.Security.SecurityElement.Escape(s) ?? "";
-        var offAt = DateTime.Today.AddMinutes(offMinute);
-        var onAt = DateTime.Today.AddMinutes(onMinute);
+        var triggers = new StringBuilder();
+        foreach (var s in config.Slots.OrderBy(s => s.Minute))
+            triggers.Append($@"
+    <CalendarTrigger>
+      <StartBoundary>{DateTime.Today.AddMinutes(s.Minute):yyyy-MM-ddTHH:mm:ss}</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
+    </CalendarTrigger>");
+        var summary = string.Join(", ", config.Slots.OrderBy(s => s.Minute).Select(s => $"{Hhmm(s.Minute)} {s.Look.Describe()}"));
         var xml = $@"<?xml version=""1.0"" encoding=""UTF-16""?>
 <Task version=""1.4"" xmlns=""http://schemas.microsoft.com/windows/2004/02/mit/task"">
-  <RegistrationInfo><Description>Lights schedule by Moore PC Mechanic: loads the OpenRGB profile ""{Esc(night)}"" at {Hhmm(offMinute)} and ""{Esc(day)}"" at {Hhmm(onMinute)}, and puts the right one back after sign-in and after the PC wakes. History: Documents\Moore PC Mechanic\lights-history.txt</Description></RegistrationInfo>
-  <Triggers>
-    <CalendarTrigger>
-      <StartBoundary>{offAt:yyyy-MM-ddTHH:mm:ss}</StartBoundary>
-      <Enabled>true</Enabled>
-      <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
-    </CalendarTrigger>
-    <CalendarTrigger>
-      <StartBoundary>{onAt:yyyy-MM-ddTHH:mm:ss}</StartBoundary>
-      <Enabled>true</Enabled>
-      <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
-    </CalendarTrigger>
+  <RegistrationInfo><Description>Lights schedule by Moore PC Mechanic: {Esc(summary)}. Also puts the right look back after sign-in and after the PC wakes. Settings: Documents\Moore PC Mechanic\lights.json. History: lights-history.txt</Description></RegistrationInfo>
+  <Triggers>{triggers}
     <LogonTrigger>
       <Enabled>true</Enabled>
       <UserId>{Esc(user)}</UserId>
@@ -276,7 +434,7 @@ public static class LightingService
     <Priority>7</Priority>
   </Settings>
   <Actions Context=""Author"">
-    <Exec><Command>{Esc(exe)}</Command><Arguments>{Esc(BuildArgs(offMinute, onMinute, day, night))}</Arguments></Exec>
+    <Exec><Command>{Esc(exe)}</Command><Arguments>--lights-auto</Arguments></Exec>
   </Actions>
 </Task>";
         var file = Path.Combine(Path.GetTempPath(), "MoorePCMechanic-lights.xml");
@@ -284,10 +442,11 @@ public static class LightingService
         var (code, output) = Run("schtasks.exe", $"/Create /TN \"{TaskName}\" /XML \"{file}\" /F", 30);
         try { File.Delete(file); } catch { }
         if (code != 0) throw new InvalidOperationException(output.Trim());
-        return $"Lights schedule is on: \"{night}\" at {Hhmm(offMinute)}, \"{day}\" at {Hhmm(onMinute)}, and the right one again after sign-in and after the PC wakes." + Replaced(replaced);
+        WriteHistory("Schedule saved: " + summary);
+        return $"Schedule is on: {summary}." + Replaced(replaced);
     }
 
-    /// <summary>Names of scheduled tasks made by hand (PowerShell) that run OpenRGB, like "RGB Off 1900" / "RGB On 0700".</summary>
+    /// <summary>Names of scheduled tasks made outside the app (PowerShell) whose action runs OpenRGB, like "RGB Schedule".</summary>
     public static List<string> HandMadeTasks()
     {
         var found = new List<string>();
@@ -309,7 +468,7 @@ public static class LightingService
         var removed = new List<string>();
         foreach (var name in HandMadeTasks())
             if (Run("schtasks.exe", $"/Delete /TN \"{name}\" /F", 30).Code == 0) removed.Add(name.TrimStart('\\'));
-        if (removed.Count > 0) WriteHistory("Removed the hand-made schedule task(s) " + string.Join(", ", removed) + " (the app's Lights schedule does the same job)");
+        if (removed.Count > 0) WriteHistory("Removed the hand-made schedule task(s) " + string.Join(", ", removed) + " (the app's schedule does the same job)");
         return removed;
     }
 
@@ -322,7 +481,12 @@ public static class LightingService
 
     private static void WriteHistory(string line)
     {
-        try { File.AppendAllText(HistoryFile, $"{DateTime.Now:yyyy-MM-dd HHmm}  {line}{Environment.NewLine}"); } catch { }
+        try
+        {
+            Directory.CreateDirectory(AppEnv.DataFolder);
+            File.AppendAllText(HistoryFile, $"{DateTime.Now:yyyy-MM-dd HHmm}  {line}{Environment.NewLine}");
+        }
+        catch { }
     }
 
     /// <summary>The last few history lines, newest first.</summary>
@@ -337,12 +501,6 @@ public static class LightingService
         catch { return new List<string>(); }
     }
 
-    /// <summary>Splits a command line the way Windows does for simple cases (spaces, double quotes).</summary>
-    public static List<string> SplitArgs(string s) =>
-        Regex.Matches(s, "\"([^\"]*)\"|(\\S+)").Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).ToList();
-
     private static (int Code, string Output) Run(string exe, string args, int timeoutSeconds) =>
         TuneUpService.Run(exe, args, timeoutSeconds);
-
-    private static string FirstLine(string s) => s.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? "unknown error";
 }

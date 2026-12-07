@@ -29,13 +29,13 @@ public partial class App : Application
             return;
         }
 
-        // Lights schedule (Windows Task Scheduler runs "MoorePCMechanic.exe --lights-auto --off 1900 --on 0700 ..."): no window.
+        // Lights schedule (Windows Task Scheduler runs "MoorePCMechanic.exe --lights-auto"): no window.
+        // Applies the look for the current time from Documents\Moore PC Mechanic\lights.json.
         if (e.Args.Contains("--lights-auto"))
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             base.OnStartup(e);
-            var args = e.Args.ToList();
-            Task.Run(() => LightingService.RunAuto(args)).ContinueWith(_ => Dispatcher.Invoke(() => Shutdown()));
+            Task.Run(LightingService.RunAuto).ContinueWith(_ => Dispatcher.Invoke(() => Shutdown()));
             return;
         }
 
