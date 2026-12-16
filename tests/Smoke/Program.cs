@@ -1,5 +1,6 @@
 using System.IO;
 using System.Diagnostics;
+using System.Net.Http;
 using MoorePCMechanic.Services;
 
 // The screensaver tests make Windows tasks that start this program the way they'd start the app.
