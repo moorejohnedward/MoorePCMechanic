@@ -338,7 +338,9 @@ Step("The PawnIO installer is signed by who we expect", () =>
     var f = Path.Combine(Scratch(), "p.exe");
     using var http = new HttpClient();
     File.WriteAllBytes(f, http.GetByteArrayAsync("https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe").GetAwaiter().GetResult());
-    Console.WriteLine("      signer: " + string.Join(" / ", DriverService.SignerOf(f) ?? new[] { "(none)" }));
+    var signer = DriverService.SignerOf(f);
+    Console.WriteLine("      signer: " + string.Join(" / ", signer ?? new[] { "(none)" }));
+    if (signer?.Contains("namazso") != true) throw new Exception("a different signer: check it, then change PawnIOSigner in MainWindow.Sensors.cs");
     Directory.Delete(Path.GetDirectoryName(f)!, true);
 });
 Step("Attack: an undo file and an update link that point somewhere else", () =>

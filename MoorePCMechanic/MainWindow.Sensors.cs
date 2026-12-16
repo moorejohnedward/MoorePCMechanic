@@ -10,7 +10,7 @@ namespace MoorePCMechanic;
 public partial class MainWindow
 {
     private const string PawnIOUrl = "https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe";
-    private const string PawnIOSigner = "TODO-SIGNER";
+    private const string PawnIOSigner = "namazso";
 
     private async void BtnPawnIO_Click(object sender, RoutedEventArgs e)
     {
