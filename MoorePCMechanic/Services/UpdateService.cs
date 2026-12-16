@@ -130,6 +130,7 @@ public static class UpdateService
             }
         }
         if (exeUrl is null || shaUrl is null) return null; // no fingerprint: never offer an update that can't be checked
+        if (!IsOurs(exeUrl) || !IsOurs(shaUrl)) return null;
 
         return new UpdateInfo(
             latest, tag,
@@ -137,6 +138,11 @@ public static class UpdateService
             exeUrl, size, shaUrl,
             root.TryGetProperty("html_url", out var h) ? h.GetString() ?? "" : "");
     }
+
+    /// <summary>Only files from this project's own GitHub releases.</summary>
+    internal static bool IsOurs(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps && u.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+        && u.AbsolutePath.StartsWith($"/{GitHubOwner}/{GitHubRepo}/releases/download/", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Downloads, verifies and installs the update, then relaunches the app.</summary>
     public static async Task DownloadAndInstallAsync(UpdateInfo info, IProgress<double>? progress, CancellationToken ct = default)

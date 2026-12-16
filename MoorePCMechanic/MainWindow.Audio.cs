@@ -323,6 +323,6 @@ public partial class MainWindow
 
     private void BtnSoundPanel_Click(object sender, RoutedEventArgs e)
     {
-        try { Process.Start(new ProcessStartInfo("control.exe", "mmsys.cpl") { UseShellExecute = true }); } catch { }
+        try { Process.Start(new ProcessStartInfo(Safe.SystemExe("control.exe"), "mmsys.cpl") { UseShellExecute = false }); } catch { }
     }
 }

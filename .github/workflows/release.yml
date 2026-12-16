@@ -22,7 +22,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Read version and see if it's already released
         id: ver
@@ -41,7 +41,7 @@ jobs:
           }
           exit 0
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         if: steps.ver.outputs.skip == 'false'
         with:
           dotnet-version: '8.0.x'
@@ -53,6 +53,13 @@ jobs:
           dotnet publish MoorePCMechanic/MoorePCMechanic.csproj
           -p:PublishProfile=FolderProfile
           -p:PublishDir=${{ github.workspace }}/out/
+
+      - name: The .exe has to be complete by itself
+        if: steps.ver.outputs.skip == 'false'
+        shell: pwsh
+        run: |
+          $extra = Get-ChildItem out | Where-Object Name -ne 'MoorePCMechanic.exe'
+          if ($extra) { throw "Files that aren't inside the .exe and would be missing from the release: $($extra.Name -join ', ')" }
 
       - name: Fingerprint (SHA-256) for the updater's safety check
         if: steps.ver.outputs.skip == 'false'

@@ -144,6 +144,5 @@ public static class AmdGpuService
         Process.Start(new ProcessStartInfo(g.AppPath) { UseShellExecute = true });
     }
 
-    public static void OpenDriversPage() =>
-        Process.Start(new ProcessStartInfo(DriversPage) { UseShellExecute = true });
+    public static void OpenDriversPage() => Safe.Open(DriversPage);
 }

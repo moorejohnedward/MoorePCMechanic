@@ -588,17 +588,8 @@ public sealed class AudioService : IDisposable
     {
         try
         {
-            using var p = Process.Start(new ProcessStartInfo(file, args)
-            {
-                CreateNoWindow = true,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            });
-            if (p is null) return null;
-            var output = p.StandardOutput.ReadToEnd();
-            p.WaitForExit(5000);
-            return p.ExitCode == 0 ? output : null;
+            var (code, output) = Safe.Run(file, args, 15);
+            return code == 0 ? output : null;
         }
         catch { return null; }
     }

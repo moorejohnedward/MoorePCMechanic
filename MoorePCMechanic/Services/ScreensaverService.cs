@@ -366,6 +366,9 @@ public static partial class ScreensaverService
         // started this way Windows wouldn't lock the PC when it ends.
         if (SpiGet(SPI_GETSCREENSAVESECURE) != 0) return "Windows didn't start it right away; it starts on its own after the wait time";
         if (CurrentSaver() is not { } saver) return "no screensaver is picked";
+        // Which file is the screensaver is a setting any program can change, so with admin rights only Windows' own are started.
+        if (AppEnv.IsAdmin() && !string.Equals(Path.GetDirectoryName(Path.GetFullPath(saver)), Environment.SystemDirectory, StringComparison.OrdinalIgnoreCase))
+            return "Windows didn't start it right away; it starts on its own after the wait time";
         try { Process.Start(new ProcessStartInfo(saver, "/s") { UseShellExecute = false })?.Dispose(); }
         catch (Exception ex) { return ex.Message; }
         return WaitFor(IsRunning, 4000) ? null : "the screensaver closed again right away";
@@ -635,14 +638,8 @@ public static partial class ScreensaverService
     <Exec><Command>{Esc(UpdateService.CurrentExePath)}</Command><Arguments>{Esc(args)}</Arguments></Exec>
   </Actions>
 </Task>";
-        var file = Path.Combine(Path.GetTempPath(), $"MoorePCMechanic-screensaver-{Guid.NewGuid():N}.xml");
-        File.WriteAllText(file, xml, Encoding.Unicode);
-        try
-        {
-            var (code, output) = TuneUpService.Run("schtasks.exe", $"/Create /TN \"{name}\" /XML \"{file}\" /F", 30);
-            if (code != 0) throw TaskProblem(output);
-        }
-        finally { try { File.Delete(file); } catch { } }
+        var (code, output) = Safe.CreateTask(name, xml);
+        if (code != 0) throw TaskProblem(output);
     }
 
     private static void DeleteTask(string name)

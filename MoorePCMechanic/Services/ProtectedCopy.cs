@@ -1,7 +1,7 @@
 // Moore PC Mechanic - protected copy for scheduled tasks
 //
-// The weekly tune-up, the security-pause resume, the Printer guard and the Lights schedule run from
-// Windows Task Scheduler with admin rights. If those tasks started the .exe you downloaded (in a folder you can write to), any
+// The weekly tune-up, the security-pause resume and the Printer guard run from Windows Task Scheduler
+// with admin rights. If those tasks started the .exe you downloaded (in a folder you can write to), any
 // program running as you could swap that file and get admin rights the next time the task ran.
 // So the tasks start a copy in C:\Program Files\Moore PC Mechanic instead, where only
 // administrators can change files. The copy is refreshed whenever the app runs as admin.

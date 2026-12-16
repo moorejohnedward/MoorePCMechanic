@@ -145,7 +145,7 @@ public partial class MainWindow
             var r = MessageBox.Show(this, "Some drivers need a restart to finish installing. Restart now?\n\nSave your work in other programs first.",
                                     "Restart needed", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (r == MessageBoxResult.Yes)
-                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("shutdown.exe", "/r /t 5") { CreateNoWindow = true, UseShellExecute = false }); } catch { }
+                Safe.RestartPc();
         }
     }
 
@@ -226,7 +226,7 @@ public partial class MainWindow
             NvProgress.Value = 0;
             DrvStatus.Text = $"Downloading NVIDIA {_nvidia.LatestVersion}…";
             var prog = new Progress<double>(p => { NvProgress.Value = p; DrvStatus.Text = $"Downloading NVIDIA {_nvidia.LatestVersion}… {p:P0}"; });
-            var file = await DriverService.DownloadNvidiaAsync(_nvidia, prog);
+            using var file = await DriverService.DownloadNvidiaAsync(_nvidia, prog);
             NvProgress.Visibility = Visibility.Collapsed;
 
             DrvStatus.Text = "Signature checked (NVIDIA Corporation). Installing… this takes a few minutes and the screens will flicker.";

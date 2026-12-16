@@ -228,3 +228,28 @@ All three were fixed. The NVIDIA lookup returned the current driver (621.14) for
 **Concepts:** privilege escalation through writable task binaries, Windows file permissions (ACL inheritance under Program Files), fail open vs. fail closed. A fingerprint next to the download proves the file arrived intact, not who built it; proving that needs a signature from a key kept off GitHub (see the security plan).
 
 **Dec 15, bringing it up to date:** this work waited in a pull request as v0.7.1 while v0.8 to v0.10 went out, so it no longer merged cleanly. Reading it against the newer code turned up more than text conflicts: the Printer guard (v0.8) and the Lights schedule (v0.9) were written after the review and had the same weakness. Both now start the protected copy and are moved over on an admin start like the others. The screensaver tasks run without admin rights, so they don't need it. Also fixed: replacing a copy that's running fails with "access denied" rather than a sharing error, which the first version didn't catch. The smoke test now reads every task the app makes and fails if one with admin rights points anywhere but the protected copy. **Lesson:** a security fix that sits unmerged doesn't protect anything, and new code keeps repeating the old pattern until a test forbids it.
+
+
+---
+
+## 2026-12-15: v0.10.2, security review of the whole app
+
+**Goal:** "fix all security issues". The question for every line that can run with admin rights: what could a program *without* admin rights, or a device on the network, do to steer it?
+
+**Found and fixed** (most of it in the new `Services/Safe.cs`, so there's one right way to do each thing)
+- **Command injection through printer names (CWE-78).** PowerShell treats the curly quotes U+2018 to U+201B as quotes too, and only straight ones were escaped. A test shows the old way being broken into and the new one holding. The worst find: Printer guard runs as admin every 5 minutes and printers name themselves.
+- **Search order (CWE-426/427).** `Process.Start("sc.exe")` looks in the app's own folder first. A test plants a fake sc.exe and shows it running the old way. Now Windows tools are started by full path, PowerShell only sees Windows' own modules, and `SetDefaultDllDirectories` keeps DLLs in the app's folder from being loaded by name.
+- **Self-extraction to %TEMP% (CWE-379).** A single-file .NET app unpacks native DLLs to a predictable temp folder before any of its code runs, and trusts what's already there. `IncludeNativeLibrariesForSelfExtract` is now off, the five WPF DLLs are embedded as resources by a build target, and `NativeParts` (a module initializer, so it runs before WPF) unpacks them where only administrators can write, compares every byte and loads them by full path. Windows then uses those already loaded modules by name.
+- **Check, then use (CWE-367).** Downloaded installers and task XML sat in the temp folder between being written and being used. Installers are now held open so they can't change, and with admin rights both live under Program Files.
+- **State a normal program could edit.** The security pause was a JSON file in ProgramData; deleting it left Memory integrity off for good, because "no record" was read as "nothing to do". It's now in HKLM, and no record means protections on (fail closed). The tune-up undo file is still in Documents, so its values are checked.
+- **Deleting as admin (CWE-59).** The weekly cleanup could be steered by changing TEMP or by swapping a folder for a junction between listing and deleting. `DeleteExactly` opens the file, asks Windows where that handle really is, and deletes through the same handle.
+- **Least privilege:** the Lights task ran as admin for no reason and could start an OpenRGB.exe from the user's own folder.
+- **Supply chain:** GitHub Actions are pinned to exact commits, Gitleaks to a fixed checksum, and NuGet warns about known holes in indirect packages too.
+
+**What this can't fix**
+- Windows lets any program running as you change your environment variables and registry, and .NET reads some of them (a profiler, for example) before any app code runs. Microsoft doesn't treat UAC as a security boundary for the same user. The real protection there is not running unknown programs.
+- The downloaded .exe isn't code-signed, so "Restart as admin" shows an unknown publisher. A certificate costs money every year.
+
+**Lesson:** tests that try the attack are worth more than tests that check the fix. Two of them showed the old code really being broken into.
+
+**Concepts:** privilege escalation, injection and quoting rules, DLL and program search order, TOCTOU races, junctions and reparse points, handle-based file operations, Authenticode and revocation, fail closed, least privilege, software supply chain, threat modeling.

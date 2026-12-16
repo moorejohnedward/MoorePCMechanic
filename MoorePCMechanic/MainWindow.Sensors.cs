@@ -10,6 +10,7 @@ namespace MoorePCMechanic;
 public partial class MainWindow
 {
     private const string PawnIOUrl = "https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe";
+    private const string PawnIOSigner = "namazso";
 
     private async void BtnPawnIO_Click(object sender, RoutedEventArgs e)
     {
@@ -17,37 +18,23 @@ public partial class MainWindow
         try
         {
             StatusText.Text = "Downloading the PawnIO sensor driver from its official site…";
-            var dir = Path.Combine(Path.GetTempPath(), "MoorePCMechanic");
-            Directory.CreateDirectory(dir);
-            var file = Path.Combine(dir, "PawnIO_setup.exe");
-            using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) })
+            using var installer = await Safe.DownloadInstallerAsync("PawnIO_setup.exe", PawnIOSigner, async dst =>
             {
+                using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
                 http.DefaultRequestHeaders.UserAgent.ParseAdd("MoorePCMechanic");
-                var bytes = await http.GetByteArrayAsync(PawnIOUrl);
-                await File.WriteAllBytesAsync(file, bytes);
-            }
+                await using var src = await http.GetStreamAsync(PawnIOUrl);
+                await src.CopyToAsync(dst);
+            });
 
-            var signer = await Task.Run(() => DriverService.VerifySignature(file));
-            if (signer == null)
-            {
-                try { File.Delete(file); } catch { }
-                StatusText.Text = "The PawnIO download isn't validly signed, so it wasn't run. You can install it yourself from pawnio.eu.";
-                return;
-            }
-
-            var who = signer.Split(',').FirstOrDefault(p => p.Trim().StartsWith("CN=", StringComparison.OrdinalIgnoreCase))?.Trim()[3..] ?? signer;
             var ok = MessageBox.Show(this,
                 "PawnIO is a small, free driver that hardware monitors (LibreHardwareMonitor, FanControl and others) use to read the processor's temperature sensors.\n\n" +
-                $"The installer is digitally signed by: {who}\n\n" +
+                $"The installer is digitally signed by: {installer.Signer}\n\n" +
                 "Its setup window opens next; click Install. Moore PC Mechanic restarts afterwards so it can use the driver.",
                 "Turn on CPU temperature", MessageBoxButton.OKCancel, MessageBoxImage.Information);
             if (ok != MessageBoxResult.OK) { StatusText.Text = "PawnIO install cancelled."; return; }
 
             StatusText.Text = "Waiting for the PawnIO installer to finish…";
-            var psi = new ProcessStartInfo(file) { UseShellExecute = true };
-            if (!AppEnv.IsAdmin()) psi.Verb = "runas";
-            using (var p = Process.Start(psi))
-                if (p != null) await p.WaitForExitAsync();
+            await installer.RunAsync();
 
             var restart = MessageBox.Show(this, "Restart Moore PC Mechanic now to start reading the CPU temperature?",
                                           "PawnIO", MessageBoxButton.YesNo, MessageBoxImage.Question);

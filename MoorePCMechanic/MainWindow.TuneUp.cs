@@ -134,7 +134,7 @@ public partial class MainWindow
             if (restart && MessageBox.Show(this, "Restart now to finish the tune-up?\n\nSave your work in other programs first.",
                                            "Restart", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
             {
-                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("shutdown.exe", "/r /t 5") { CreateNoWindow = true, UseShellExecute = false }); } catch { }
+                Safe.RestartPc();
             }
         }
         catch (Exception ex)
