@@ -19,8 +19,8 @@ public class P {
  public static int CloseGently(){ int c=0; var d=OpenDesktopW("Screen-saver",0,false,0x0081); if(d==IntPtr.Zero) return -Marshal.GetLastWin32Error(); EnumDesktopWindows(d,(h,l)=>{ PostMessageW(h,0x10,IntPtr.Zero,IntPtr.Zero); c++; return true; },IntPtr.Zero); CloseDesktop(d); return c; }
 }
 '@
-function Sv { (Get-Process | ? { $_.ProcessName -like '*.scr' } | % { "$($_.ProcessName)#$($_.Id)" }) -join ',' }
-function W($n,$t){ for($i=0;$i -lt $t;$i++){ "$n +${i}s: $([P]::St()) procs=$(Sv)"; Start-Sleep 1 } }
+function Scrs { (Get-Process | ? { $_.ProcessName -like '*.scr' } | % { "$($_.ProcessName)#$($_.Id)" }) -join ',' }
+function W($n,$t){ for($i=0;$i -lt $t;$i++){ "$n +${i}s: $([P]::St()) procs=$(Scrs)"; Start-Sleep 1 } }
 Set-ItemProperty 'HKCU:\Control Panel\Desktop' SCRNSAVE.EXE "$env:windir\system32\scrnsave.scr"
 "session: $((Get-Process -Id $PID).SessionId) user $env:USERNAME"; Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' | select Inactivity*,DisableLock* | fl | Out-String
 "active set: " + [P]::Set(0x11,1,[IntPtr]::Zero,1); "secure off: " + [P]::Set(0x77,0,[IntPtr]::Zero,1)
