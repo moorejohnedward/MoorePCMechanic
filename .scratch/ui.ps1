@@ -2,7 +2,7 @@ $ErrorActionPreference='Continue'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Drawing,System.Windows.Forms
 try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "res: $_" }
 New-Item -ItemType Directory -Force shots | Out-Null
-function Shot($n){ $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($i); try{$g.CopyFromScreen(0,0,0,0,$i.Size)}catch{"shot: $_"}; $i.Save("$pwd\shots\$n.png"); "shot $n $($b.Width)x$($b.Height)" }
+function Shot($n){ $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($i); try{$g.CopyFromScreen(0,0,0,0,$i.Size)}catch{"shot: $_"}; $j=New-Object Drawing.Bitmap $i,1440,810; $en=[Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|?{$_.MimeType -eq 'image/jpeg'}; $ep=New-Object Drawing.Imaging.EncoderParameters 1; $ep.Param[0]=New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality),([long]72); $m=New-Object IO.MemoryStream; $j.Save($m,$en,$ep); $h=[Convert]::ToBase64String($m.ToArray()); for($k=0;$k -lt $h.Length;$k+=3000){ Write-Host ("IMG|$n|"+$h.Substring($k,[Math]::Min(3000,$h.Length-$k))) }; "shot $n $($b.Width)x$($b.Height)" }
 Get-NetAdapter -IncludeHidden | ft Name,Status,InterfaceDescription | Out-String
 Get-NetIPAddress -AddressFamily IPv4 | ft InterfaceAlias,IPAddress,AddressState | Out-String
 # Stand-in for Tailscale: a spare adapter with that name and an address in its range
@@ -18,7 +18,7 @@ Start-Sleep 25
 $win=$A::RootElement.FindFirst($T::Children,(New-Object Windows.Automation.PropertyCondition($A::NameProperty,'Moore PC Mechanic')))
 "window: $($win.Current.Name) pid $($p.Id) exited $($p.HasExited)"
 function El($id){ $win.FindFirst($T::Descendants,(New-Object Windows.Automation.PropertyCondition($A::AutomationIdProperty,$id))) }
-function Click($id){ $e=El $id; $o=$null; if($e.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern,[ref]$o)){$o.Toggle()} else {$e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()}; "clicked $id" }
+function Click($id){ $e=El $id; $o=$null; if($e.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern,[ref]$o)){$e.SetFocus(); Start-Sleep -m 400; [System.Windows.Forms.SendKeys]::SendWait(' ')} else {$e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()}; "clicked $id" }
 function Txt($id){ "$id = " + (El $id).Current.Name }
 (El 'SaverTab').GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
 Start-Sleep 3; Shot '1-first'
@@ -33,7 +33,7 @@ netsh advfirewall firewall show rule name="Moore PC Mechanic screensaver remote"
 schtasks /Query /TN "Moore PC Mechanic\Screensaver remote" /V /FO LIST | select-string 'Status|Last Result|Run As|Task To Run'
 Get-Process MoorePCMechanic | ft Id,StartTime,WorkingSet64 | Out-String
 Click 'BtnSaverLink'; Start-Sleep 2; Shot '3-link'
-$sv=(El 'SaverLog'); try{$sv.GetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView()}catch{}
+(El 'BtnSaverNewKey').SetFocus(); $sv=(El 'SaverLog'); try{$sv.GetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView()}catch{}
 [System.Windows.Forms.SendKeys]::SendWait('{PGDN}'); Start-Sleep 1
 $sc=(El 'SaverTab').FindFirst($T::Descendants,(New-Object Windows.Automation.PropertyCondition($A::ClassNameProperty,'ScrollViewer')))
 try{ $sc.GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern).SetScrollPercent(-1,100)}catch{"scroll: $_"}
@@ -63,4 +63,5 @@ schtasks /Query /FO LIST /TN "Moore PC Mechanic\Screensaver schedule"
 $d="$([Environment]::GetFolderPath('MyDocuments'))\Moore PC Mechanic"
 Get-Content "$d\screensaver-history.txt"; Get-Content "$d\screensaver.json"
 if(Test-Path "$d\error-log.txt"){ "ERRORS:"; Get-Content "$d\error-log.txt" }
+foreach($f in 'phone-before','phone-on','phone-off'){ if(Test-Path shots/$f.html){ "HTML|$f"; Get-Content shots/$f.html -Encoding UTF8 | select-string 'class="now"|<p>|<small>' } }
 exit 0
