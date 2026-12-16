@@ -60,6 +60,8 @@ public static partial class ScreensaverService
         }
     }
 
+    /// <summary>Exists while a change waits for the PC to be unlocked; holds "on" or "off".</summary>
+    private static string PendingFile => Path.Combine(LocalFolder, "screensaver-pending.txt");
     private static string OverrideFile => Path.Combine(LocalFolder, "screensaver-override.json");
 
     // =====================================================================
@@ -223,7 +225,7 @@ public static partial class ScreensaverService
     {
         var saver = CurrentSaver();
         return new ScreensaverStatus(
-            saver != null && SpiGet(SPI_GETSCREENSAVEACTIVE) != 0,
+            saver != null && (Pending() ?? SpiGet(SPI_GETSCREENSAVEACTIVE) != 0),
             IsRunning(), IsLocked(), SpiGet(SPI_GETSCREENSAVESECURE) != 0, saver,
             Math.Max(1, (int)Math.Round(SpiGet(SPI_GETSCREENSAVETIMEOUT) / 60.0)));
     }
@@ -235,8 +237,39 @@ public static partial class ScreensaverService
         WriteHistory("You: " + (on ? "ask for a password when the screensaver ends" : "don't ask for a password when the screensaver ends"));
     }
 
-    /// <summary>Allows (or stops allowing) the screensaver to start by itself.</summary>
-    private static void SetEnabled(bool on, ScreensaverConfig c)
+    /// <summary>The change that waits for the PC to be unlocked, or null.</summary>
+    private static bool? Pending()
+    {
+        try { return File.Exists(PendingFile) ? ReadWhole(PendingFile).Trim() == "on" : null; }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// Allows (or stops allowing) the screensaver to start by itself. Windows refuses any change to these settings while
+    /// a screensaver or the lock screen is in front. Then the change is noted, and made as soon as the PC is unlocked (by
+    /// the schedule task's unlock trigger or the phone page's helper). Returns false in that case.
+    /// </summary>
+    private static bool SetEnabled(bool on, ScreensaverConfig c)
+    {
+        InvalidOperationException? refused = null;
+        for (int i = 0; i < 10; i++) // right after a screensaver closes, Windows needs a moment to switch back
+        {
+            try
+            {
+                WriteEnabled(on, c);
+                try { File.Delete(PendingFile); } catch { }
+                return true;
+            }
+            catch (InvalidOperationException ex) { refused = ex; }
+            if (IsLocked()) break;
+            Thread.Sleep(300);
+        }
+        if (!IsLocked() && !IsRunning()) throw refused!;
+        WriteWhole(PendingFile, on ? "on" : "off");
+        return false;
+    }
+
+    private static void WriteEnabled(bool on, ScreensaverConfig c)
     {
         if (on)
         {
@@ -336,7 +369,8 @@ public static partial class ScreensaverService
     public static string TurnOn(string who, bool startNow = true)
     {
         var c = LoadConfig();
-        SetEnabled(true, c);
+        // Already on the screen (Windows takes no changes then), and it's allowed to be: nothing to change.
+        if (!(IsRunning() && Status().Enabled)) SetEnabled(true, c);
         SaveOverride(new ScreensaverOverride(true, DateTime.Now));
         var why = startNow ? StartNow() : null;
         WriteHistory($"{who}: turned on" + (why != null ? $" ({why})" : ""));
@@ -348,10 +382,10 @@ public static partial class ScreensaverService
     public static string TurnOff(string who)
     {
         var c = LoadConfig();
-        SetEnabled(false, c);
+        bool stopped = StopNow(); // first: Windows takes no changes while it's showing
+        bool done = SetEnabled(false, c);
         SaveOverride(new ScreensaverOverride(false, DateTime.Now));
-        bool stopped = StopNow();
-        WriteHistory($"{who}: turned off" + (stopped ? "" : " (but it was still showing)"));
+        WriteHistory($"{who}: turned off" + (!stopped ? " (but it was still showing)" : !done ? " (the PC is at its lock screen)" : ""));
         return !stopped ? "It won't start again, but Windows didn't let the app close the one that's showing. Move the mouse to end it."
              : "Screensaver is off" + Until(c, " until the schedule turns it back on at {0}", forOn: true) + ".";
     }
@@ -466,9 +500,26 @@ public static partial class ScreensaverService
     private static void ApplyWanted(ScreensaverConfig c, DateTime now, string who)
     {
         if (Wanted(c, LoadOverride(), now) is not { } on) return;
-        SetEnabled(on, c);
+        var s = Status();
+        bool already = Pending() == null && s.Enabled == on && (on
+            ? s.Running || (s.IdleMinutes == c.IdleMinutes && (c.Saver == "" || string.Equals(Path.GetFileName(c.Saver), Path.GetFileName(s.Saver), StringComparison.OrdinalIgnoreCase)))
+            : !s.Running);
+        if (already) return; // the task also runs at every unlock, when there's usually nothing to do
         if (!on) StopNow();
+        SetEnabled(on, c);
         WriteHistory($"{who}: " + (on ? $"on, starts after {Minutes(c.IdleMinutes)} without mouse or keyboard" : "off"));
+    }
+
+    /// <summary>
+    /// The phone page's helper calls this every couple of seconds: makes a change that was waiting for the PC to be
+    /// unlocked, and until then ends a screensaver that was turned off but started again behind the lock screen.
+    /// </summary>
+    public static void FinishPending()
+    {
+        if (Pending() is not { } on) return;
+        if (!on && IsRunning()) StopNow();
+        if (IsLocked() || IsRunning()) return;
+        try { SetEnabled(on, LoadConfig()); } catch { } // next time
     }
 
     public static string Minutes(int n) => n == 1 ? "1 minute" : $"{n} minutes";
@@ -491,7 +542,12 @@ public static partial class ScreensaverService
     </CalendarTrigger>";
             CreateTask(TaskName, "--screensaver-auto",
                 $"Screensaver on at {LightingService.Hhmm(c.OnMinute)} and off at {LightingService.Hhmm(c.OffMinute)}, by Moore PC Mechanic. Settings: Documents\\Moore PC Mechanic\\screensaver.json. History: screensaver-history.txt",
-                Daily(c.OnMinute) + Daily(c.OffMinute) + LogonTrigger("PT20S"), "PT5M");
+                Daily(c.OnMinute) + Daily(c.OffMinute) + LogonTrigger("PT20S") + $@"
+    <SessionStateChangeTrigger>
+      <Enabled>true</Enabled>
+      <StateChange>SessionUnlock</StateChange>
+      <UserId>{Esc(Me)}</UserId>
+    </SessionStateChangeTrigger>", "PT5M");
         }
         else if (ScheduleTaskExists()) DeleteTask(TaskName);
 

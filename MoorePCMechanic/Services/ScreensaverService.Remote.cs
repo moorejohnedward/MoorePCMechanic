@@ -156,6 +156,7 @@ public static partial class ScreensaverService
                 await Task.WhenAny(serving, Task.Delay(2000)).ConfigureAwait(false);
                 var now = LoadConfig();
                 if (!now.RemoteOn || now.RemotePort != c.RemotePort) break;
+                FinishPending();
                 if (++tick % 5 == 0 && !address.Equals(TailscaleAddress())) break;
             }
             stop.Cancel();
