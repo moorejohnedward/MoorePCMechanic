@@ -12,8 +12,13 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <Product>Moore PC Mechanic</Product>
     <Company>John Moore</Company>
-    <Version>0.10.1</Version>
+    <Version>0.10.2</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Security: don't load extra code named in an environment variable (DOTNET_STARTUP_HOOKS), and warn about
+         known holes in any package, also the ones our packages bring along. -->
+    <StartupHookSupport>false</StartupHookSupport>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
   </PropertyGroup>
 
   <ItemGroup>
@@ -31,5 +36,21 @@
     <Resource Include="Assets\app.ico" />
     <Resource Include="Assets\logo.png" />
   </ItemGroup>
+
+  <!-- The single .exe carries WPF's five helper DLLs as resources instead of letting .NET unpack them into the temp
+       folder, where another program could swap them. Services/NativeParts.cs unpacks and checks them. -->
+  <Target Name="CarryNativeParts" DependsOnTargets="ResolveRuntimePackAssets" BeforeTargets="AssignTargetPaths;SplitResourcesByCulture"
+          Condition="'$(PublishSingleFile)' == 'true' and '$(RuntimeIdentifier)' != '' and '$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <NativePart Include="@(RuntimePackAsset)" Condition="'%(RuntimePackAsset.AssetType)' == 'native' and $([System.String]::Copy('%(Filename)').EndsWith('_cor3'))"/>
+      <EmbeddedResource Include="@(NativePart)" LogicalName="native/%(Filename)%(Extension)" WithCulture="false" Type="Non-Resx"/>
+    </ItemGroup>
+    <Error Condition="'@(NativePart->Count())' != '5'" Text="Expected WPF's 5 helper DLLs, found @(NativePart->Count()): @(NativePart->'%(Filename)'). Check Services/NativeParts.cs against this .NET version."/>
+  </Target>
+  <Target Name="LeaveNativePartsOutOfPublish" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'@(NativePart)' != ''">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(NativePart)"/>
+    </ItemGroup>
+  </Target>
 
 </Project>

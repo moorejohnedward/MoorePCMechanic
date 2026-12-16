@@ -64,7 +64,7 @@ public static class HardwareCheckService
         switch (id)
         {
             case "mdsched":
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("mdsched.exe") { UseShellExecute = true });
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Safe.SystemExe("mdsched.exe")) { UseShellExecute = true });
                 return "Windows Memory Diagnostic opened. Pick \"Restart now and check for problems\". The result shows here after the next full check.";
             case "clock-sync":
                 TuneUpService.Run("sc.exe", "config w32time start= demand", 30);
@@ -84,7 +84,7 @@ public static class HardwareCheckService
                 AmdGpuService.OpenDriversPage();
                 return "Opened AMD's drivers page. Click \"Download Windows Drivers\" under Auto-Detect and Install; it installs AMD Software and the right driver for your card.";
             case "pchealth":
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://aka.ms/GetPCHealthCheckApp") { UseShellExecute = true });
+                Safe.Open("https://aka.ms/GetPCHealthCheckApp");
                 return "Opened the download for Microsoft's PC Health Check (the official Windows 11 check).";
         }
         return null;

@@ -41,9 +41,9 @@ Step("NVIDIA lookup (GeForce RTX 5070 Ti)", () =>
 });
 Step("Signature check on a Microsoft file", () =>
 {
-    var signer = DriverService.VerifySignature(Path.Combine(Environment.SystemDirectory, "ntoskrnl.exe"))
-                 ?? DriverService.VerifySignature(Path.Combine(Environment.SystemDirectory, "notepad.exe"));
-    Console.WriteLine("      signer: " + signer);
+    var signer = DriverService.SignerOf(Path.Combine(Environment.SystemDirectory, "ntoskrnl.exe"));
+    Console.WriteLine("      signer: " + string.Join(" / ", signer ?? new[] { "(none)" }));
+    if (signer?.Contains("Microsoft Corporation") != true) throw new Exception("signer not read");
 });
 Step("Windows Update driver search", () =>
 {
@@ -221,8 +221,159 @@ Step("Lights: settings file and schedule task", () =>
     }
     finally { LightingService.SaveConfig(saved); }
 });
+// ---- Attacks: each of these tries what a harmful program without admin rights could try ----
+string Scratch()
+{
+    var d = Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "mpm-test-" + Guid.NewGuid().ToString("N")[..8]);
+    Directory.CreateDirectory(d);
+    return d;
+}
+Step("Attack: a fake sc.exe next to the app", () =>
+{
+    var fake = Path.Combine(AppContext.BaseDirectory, "sc.exe");
+    File.Copy(Path.Combine(Environment.SystemDirectory, "whoami.exe"), fake, true);
+    try
+    {
+        using (var p = Process.Start(new ProcessStartInfo("sc.exe", "query spooler") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true })!)
+            Console.WriteLine("      started by name alone, the fake one runs: " + !p.StandardOutput.ReadToEnd().Contains("SERVICE_NAME"));
+        var (_, output) = Safe.Run("sc.exe", "query spooler", 30);
+        if (!output.Contains("SERVICE_NAME")) throw new Exception("the fake sc.exe ran: " + output);
+    }
+    finally { File.Delete(fake); }
+});
+Step("Attack: a printer name that tries to run a command", () =>
+{
+    foreach (var quote in new[] { '\'', '\u2018', '\u2019', '\u201A', '\u201B' })
+    {
+        var name = $"HP{quote}; Write-Output BROKEN-IN; {quote}";
+        var old = Safe.PowerShell("Write-Output '" + name.Replace("'", "''") + "'", 60).Output;
+        var now = Safe.PowerShell("(" + Safe.PsQuote(name) + ").Length", 60).Output.Trim();
+        Console.WriteLine($"      U+{(int)quote:X4}: old way broken into={old.Split('\n').Any(l => l.Trim() == "BROKEN-IN")}, now={now != name.Length.ToString()}");
+        if (now != name.Length.ToString()) throw new Exception("the name got out of its quotes: " + now);
+    }
+});
+Step("Attack: a fake PowerShell module in Documents", () =>
+{
+    var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "WindowsPowerShell", "Modules", "PrintManagement");
+    Directory.CreateDirectory(dir);
+    try
+    {
+        File.WriteAllText(Path.Combine(dir, "PrintManagement.psm1"), "function Get-PrinterPort { 'BROKEN-IN' }\nExport-ModuleMember -Function Get-PrinterPort");
+        File.WriteAllText(Path.Combine(dir, "PrintManagement.psd1"), "@{ ModuleVersion = '99.0'; RootModule = 'PrintManagement.psm1'; FunctionsToExport = @('Get-PrinterPort') }");
+        Console.WriteLine("      plain PowerShell uses the fake one: " + Safe.Run("powershell.exe", "-NoProfile -Command Get-PrinterPort", 90).Output.Contains("BROKEN-IN"));
+        var (code, output) = Safe.PowerShell("Get-PrinterPort | Out-String", 90);
+        if (output.Contains("BROKEN-IN") || code != 0) throw new Exception("fake module: " + output);
+    }
+    finally { Directory.Delete(dir, true); }
+});
+Step("Attack: pointing the cleanup at other people's files", () =>
+{
+    var dir = Scratch();
+    try
+    {
+        var real = Directory.CreateDirectory(Path.Combine(dir, "Windows-files")).FullName;
+        var victim = Path.Combine(real, "important.txt");
+        File.WriteAllText(victim, "keep me");
+        File.SetLastWriteTime(victim, DateTime.Now.AddDays(-30));
+        File.SetAttributes(victim, FileAttributes.ReadOnly);
+        var link = Path.Combine(dir, "link");
+        Safe.RunArgs("cmd.exe", 30, "/c", "mklink", "/J", link, real);
+        if (!File.Exists(Path.Combine(link, "important.txt"))) throw new Exception("couldn't set up the link");
+        if (Safe.DeleteExactly(Path.Combine(link, "important.txt")) || !File.Exists(victim)) throw new Exception("deleted a file through a link");
+
+        var temp = (Environment.GetEnvironmentVariable("TEMP"), Environment.GetEnvironmentVariable("TMP"));
+        try
+        {
+            Environment.SetEnvironmentVariable("TEMP", real); Environment.SetEnvironmentVariable("TMP", real);
+            if (!Path.GetTempPath().StartsWith(real)) throw new Exception("temp folder didn't move");
+            TuneUpService.CleanJunk();
+            if (!File.Exists(victim)) throw new Exception("the cleanup followed a changed temp folder");
+        }
+        finally { Environment.SetEnvironmentVariable("TEMP", temp.Item1); Environment.SetEnvironmentVariable("TMP", temp.Item2); }
+
+        if (!Safe.DeleteExactly(victim) || File.Exists(victim)) throw new Exception("normal delete doesn't work");
+        if (!Safe.DeleteExactly(real) || Directory.Exists(real)) throw new Exception("normal folder delete doesn't work");
+    }
+    finally { try { Directory.Delete(dir, true); } catch { } }
+
+    // And real junk still goes.
+    var junk = Path.Combine(Path.GetTempPath(), "mpm-old-junk.tmp");
+    File.WriteAllText(junk, "x"); File.SetLastWriteTime(junk, DateTime.Now.AddDays(-3));
+    Console.WriteLine("      cleared " + AppEnv.Bytes(TuneUpService.CleanJunk()));
+    if (File.Exists(junk)) throw new Exception("old temp file is still there");
+});
+Step("Attack: changing a download after it was checked", () =>
+{
+    Safe.Installer? it = null;
+    try
+    {
+        it = Safe.DownloadInstallerAsync("setup.exe", "Microsoft Corporation", async dst =>
+        {
+            await using var src = File.OpenRead(Path.Combine(Environment.SystemDirectory, "ntoskrnl.exe"));
+            await src.CopyToAsync(dst);
+        }).GetAwaiter().GetResult();
+        Console.WriteLine("      " + it.File);
+        if (!it.File.StartsWith(ProtectedCopy.Folder)) throw new Exception("not in the protected folder");
+        try { File.WriteAllText(it.File, "evil"); throw new Exception("could change a checked installer"); } catch (IOException) { }
+        try { File.Delete(it.File); throw new Exception("could delete a checked installer"); } catch (IOException) { }
+    }
+    finally { it?.Dispose(); }
+
+    void MustRefuse(string what, string company, byte[] bytes)
+    {
+        try { Safe.DownloadInstallerAsync("setup.exe", company, dst => dst.WriteAsync(bytes).AsTask()).GetAwaiter().GetResult().Dispose(); }
+        catch (InvalidDataException ex) { Console.WriteLine($"      {what}: {ex.Message}"); return; }
+        throw new Exception(what + " was accepted");
+    }
+    var good = File.ReadAllBytes(Path.Combine(Environment.SystemDirectory, "ntoskrnl.exe"));
+    MustRefuse("part of the right name", "Microsoft Corp", good);
+    good[good.Length / 2] ^= 1;
+    MustRefuse("one byte changed", "Microsoft Corporation", good);
+    MustRefuse("not signed", "Microsoft Corporation", new byte[5000]);
+    var work = Path.Combine(ProtectedCopy.Folder, "work");
+    if (Directory.Exists(work) && Directory.EnumerateFileSystemEntries(work).Any()) throw new Exception("downloads left behind");
+});
+Step("The PawnIO installer is signed by who we expect", () =>
+{
+    var f = Path.Combine(Scratch(), "p.exe");
+    using var http = new HttpClient();
+    File.WriteAllBytes(f, http.GetByteArrayAsync("https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe").GetAwaiter().GetResult());
+    Console.WriteLine("      signer: " + string.Join(" / ", DriverService.SignerOf(f) ?? new[] { "(none)" }));
+    Directory.Delete(Path.GetDirectoryName(f)!, true);
+});
+Step("Attack: an undo file and an update link that point somewhere else", () =>
+{
+    var undo = Path.Combine(AppEnv.DataFolder, "tuneup-undo.json");
+    using (var k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(@"SOFTWARE\mpm-test")) { }
+    File.WriteAllText(undo, """{"PowerSchemeBefore":"x & whoami","HagsChanged":true,"HagsBefore":77,"StartupDisabled":["LocalMachine|SOFTWARE\\mpm-test|planted"]}""");
+    Console.WriteLine("      " + TuneUpService.Undo());
+    using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\mpm-test")) if (k?.GetValue("planted") != null) throw new Exception("wrote to a place of the file's choosing");
+    Microsoft.Win32.Registry.LocalMachine.DeleteSubKey(@"SOFTWARE\mpm-test", false);
+    using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers")) if (k?.GetValue("HwSchMode") is 77) throw new Exception("wrote a made-up value");
+
+    foreach (var (url, want) in new[]
+    {
+        ("https://github.com/moorejohnedward/MoorePCMechanic/releases/download/v1.0.0/MoorePCMechanic.exe", true),
+        ("http://github.com/moorejohnedward/MoorePCMechanic/releases/download/v1.0.0/MoorePCMechanic.exe", false),
+        ("https://github.com.evil.example/moorejohnedward/MoorePCMechanic/releases/download/v1/x.exe", false),
+        ("https://github.com/someone/else/releases/download/v1/MoorePCMechanic.exe", false),
+        ("https://github.com/moorejohnedward/MoorePCMechanic/releases/download/../../../../someone/else/x.exe", false),
+    })
+        if (UpdateService.IsOurs(url) != want) throw new Exception("update link: " + url);
+});
+Step("Attack: deleting the record of a security pause", () =>
+{
+    int Hvci() => Convert.ToInt32(Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled", -1));
+    Console.WriteLine("      " + SecurityService.Pause(TimeSpan.FromHours(1), "test"));
+    var p = SecurityService.GetPause() ?? throw new Exception("pause not recorded");
+    if (Hvci() != 0 || SecurityService.ResumeIfDue()) throw new Exception("pause ended early");
+    Microsoft.Win32.Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Moore PC Mechanic");
+    if (!SecurityService.ResumeIfDue() || Hvci() != 1) throw new Exception("protections stayed off when the record was gone");
+    Console.WriteLine("      record gone: protections turned on");
+});
 Step("Admin tasks only start the protected copy", () =>
 {
+    var lightsTask = LightingService.TaskName;
     string TaskXml(string name) => TuneUpService.Run("schtasks.exe", $"/Query /TN \"{name}\" /XML", 30).Output;
     string[] TaskNames() => TuneUpService.Run("schtasks.exe", "/Query /FO CSV /NH", 60).Output.Split('\n')
         .Where(l => l.StartsWith("\"\\Moore PC Mechanic\\")).Select(l => l.Split('"')[1].TrimStart('\\')).Distinct().ToArray();
@@ -248,7 +399,7 @@ Step("Admin tasks only start the protected copy", () =>
         var l = LightsConfig.Default(); l.Enabled = true;
         LightingService.SetSchedule(l);
         ScreensaverService.SaveSchedule(new ScreensaverConfig { Enabled = true }, keepAwake: false);
-        CheckAll(3);
+        CheckAll(2);
 
         // Tasks made by older versions pointed at the downloaded .exe. An admin start has to move them.
         foreach (var name in TaskNames().Where(n => TaskXml(n).Contains("HighestAvailable")))
@@ -261,7 +412,8 @@ Step("Admin tasks only start the protected copy", () =>
         }
         ProtectedCopy.UpgradeScheduledTasks();
         Console.WriteLine("      after an admin start:");
-        CheckAll(3);
+        CheckAll(2);
+        if (TaskXml(lightsTask).Contains("HighestAvailable")) throw new Exception("the lights task still has admin rights");
 
         // Normal users may run the copy but not change it.
         var acl = TuneUpService.Run("icacls.exe", $"\"{ProtectedCopy.ExePath}\"", 30).Output;

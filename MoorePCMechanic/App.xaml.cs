@@ -70,7 +70,7 @@ public partial class App : Application
                 var r = MessageBox.Show("Your security pause has ended: Memory integrity and the vulnerable driver blocklist are back on.\n\nRestart now to finish? (Save your work first.)",
                     "Moore PC Mechanic", MessageBoxButton.YesNo, MessageBoxImage.Information);
                 if (r == MessageBoxResult.Yes)
-                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("shutdown.exe", "/r /t 5") { CreateNoWindow = true, UseShellExecute = false }); } catch { }
+                    Safe.RestartPc();
             }
             Shutdown();
             return;

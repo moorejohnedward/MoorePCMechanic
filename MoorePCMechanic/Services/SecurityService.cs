@@ -37,15 +37,11 @@ public static partial class SecurityService
     private const string CiPolicyKey = @"SYSTEM\CurrentControlSet\Control\CI\Policy";
     public const string ResumeTaskName = "Moore PC Mechanic - Resume security";
 
-    private static string StateFile
-    {
-        get
-        {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MoorePCMechanic");
-            Directory.CreateDirectory(dir);
-            return Path.Combine(dir, "security-pause.json");
-        }
-    }
+    /// <summary>
+    /// A running pause is kept in the part of the registry only administrators can change. It used to be a file that any
+    /// program could delete or edit, which would have left the protections off for good.
+    /// </summary>
+    private const string StateKey = @"SOFTWARE\Moore PC Mechanic", StateValue = "SecurityPause";
 
     // Drivers attackers are known to abuse ("bring your own vulnerable driver"), plus old ones that commonly
     // keep Memory integrity from turning on. Lower-case file names.
@@ -230,8 +226,8 @@ public static partial class SecurityService
                 return "Vulnerable driver blocklist turned on. Restart the PC to finish.";
             case "sigupdate": return Ps("Update-MpSignature") ? "Defender definitions updated." : "Couldn't update definitions right now; Windows Update will do it.";
             case "fullscan":
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -Command Start-MpScan -ScanType FullScan")
-                    { UseShellExecute = false, CreateNoWindow = true });
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Safe.SystemExe("powershell.exe"), Safe.PowerShellArgs("Start-MpScan -ScanType FullScan"))
+                    { UseShellExecute = false, CreateNoWindow = true })?.Dispose();
                 return "Full scan started in the background (1-3 hours). Results show in Windows Security > Virus & threat protection.";
             case "defender-extras":
                 return Ps("Set-MpPreference -PUAProtection Enabled; Set-MpPreference -EnableNetworkProtection Enabled")
@@ -242,9 +238,9 @@ public static partial class SecurityService
         if (id.StartsWith("stopdriver:"))
         {
             var svc = id["stopdriver:".Length..];
-            TuneUpService.Run("sc.exe", $"stop \"{svc}\"", 30);
-            TuneUpService.Run("sc.exe", $"config \"{svc}\" start= disabled", 30);
-            var (code, _) = TuneUpService.Run("sc.exe", $"delete \"{svc}\"", 30);
+            Safe.RunArgs("sc.exe", 30, "stop", svc);
+            Safe.RunArgs("sc.exe", 30, "config", svc, "start=", "disabled");
+            var (code, _) = Safe.RunArgs("sc.exe", 30, "delete", svc);
             return code == 0 ? $"Driver service {svc} removed. Restart, then check Memory integrity again. (Uninstall the program that installed it too, or it may put it back.)"
                              : $"Couldn't remove {svc}. Uninstall the program that installed it from Settings > Apps.";
         }
@@ -257,7 +253,11 @@ public static partial class SecurityService
 
     public static PauseState? GetPause()
     {
-        try { return File.Exists(StateFile) ? JsonSerializer.Deserialize<PauseState>(File.ReadAllText(StateFile)) : null; }
+        try
+        {
+            using var k = Registry.LocalMachine.OpenSubKey(StateKey);
+            return k?.GetValue(StateValue) is string json ? JsonSerializer.Deserialize<PauseState>(json) : null;
+        }
         catch { return null; }
     }
 
@@ -279,7 +279,7 @@ public static partial class SecurityService
         };
         var (rpOk, rpMsg) = DriverService.CreateRestorePoint("Moore PC Mechanic: before security pause");
         CreateResumeTask(state.Expires); // first: if this fails, nothing has been changed yet
-        File.WriteAllText(StateFile, JsonSerializer.Serialize(state, new JsonSerializerOptions { WriteIndented = true }));
+        using (var k = Registry.LocalMachine.CreateSubKey(StateKey, true)) k.SetValue(StateValue, JsonSerializer.Serialize(state), RegistryValueKind.String);
         using (var k = Registry.LocalMachine.CreateSubKey(HvciKey, true)) k.SetValue("Enabled", 0, RegistryValueKind.DWord);
         using (var k = Registry.LocalMachine.CreateSubKey(CiConfigKey, true)) k.SetValue("VulnerableDriverBlocklistEnable", 0, RegistryValueKind.DWord);
         Log($"PAUSE started for {length.TotalHours:0.#}h ({state.Reason}). Was: HVCI={state.HvciWas}, blocklist={state.BlocklistWas}. {(rpOk ? "Restore point made." : rpMsg)}");
@@ -293,7 +293,7 @@ public static partial class SecurityService
         using (var k = Registry.LocalMachine.CreateSubKey(HvciKey, true)) k.SetValue("Enabled", state?.HvciWas ?? 1, RegistryValueKind.DWord);
         using (var k = Registry.LocalMachine.CreateSubKey(CiConfigKey, true)) k.SetValue("VulnerableDriverBlocklistEnable", state?.BlocklistWas ?? 1, RegistryValueKind.DWord);
         TuneUpService.Run("schtasks.exe", $"/Delete /TN \"{ResumeTaskName}\" /F", 30);
-        try { File.Delete(StateFile); } catch { }
+        try { using var k = Registry.LocalMachine.OpenSubKey(StateKey, true); k?.DeleteValue(StateValue, false); } catch { }
         Log($"PAUSE ended ({(automatic ? "automatically" : "by you")}). HVCI={state?.HvciWas ?? 1}, blocklist={state?.BlocklistWas ?? 1}.");
         return "Protections are back the way they were. Restart the PC to finish.";
     }
@@ -302,8 +302,8 @@ public static partial class SecurityService
     public static bool ResumeIfDue()
     {
         var s = GetPause();
-        if (s == null) { TuneUpService.Run("schtasks.exe", $"/Delete /TN \"{ResumeTaskName}\" /F", 30); return false; }
-        if (DateTime.Now < s.Expires) return false;
+        // The task only exists during a pause. If the record of it is gone, turn the protections on rather than leave them off.
+        if (s != null && DateTime.Now < s.Expires) return false;
         Resume(true);
         return true;
     }
@@ -346,10 +346,7 @@ public static partial class SecurityService
     <Exec><Command>{System.Security.SecurityElement.Escape(exe)}</Command><Arguments>--resume-security</Arguments></Exec>
   </Actions>
 </Task>";
-        var file = Path.Combine(Path.GetTempPath(), "MoorePCMechanic-resume-task.xml");
-        File.WriteAllText(file, xml, System.Text.Encoding.Unicode);
-        var (code, output) = TuneUpService.Run("schtasks.exe", $"/Create /TN \"{ResumeTaskName}\" /XML \"{file}\" /F", 30);
-        try { File.Delete(file); } catch { }
+        var (code, output) = Safe.CreateTask(ResumeTaskName, xml);
         if (code != 0) throw new InvalidOperationException("Couldn't schedule the automatic resume, so nothing was paused: " + output.Trim());
     }
 
@@ -424,14 +421,10 @@ public static partial class SecurityService
 
     private static bool Ps(string command)
     {
-        var (code, _) = TuneUpService.Run("powershell.exe", $"-NoProfile -NonInteractive -Command \"{command}\"", 300);
-        return code == 0;
+        return Safe.PowerShell(command, 300).Code == 0;
     }
 
-    private static void Open(string uri)
-    {
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri) { UseShellExecute = true }); } catch { }
-    }
+    private static void Open(string uri) => Safe.Open(uri);
 
     private static void Log(string line)
     {
