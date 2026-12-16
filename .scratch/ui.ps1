@@ -63,5 +63,21 @@ schtasks /Query /FO LIST /TN "Moore PC Mechanic\Screensaver schedule"
 $d="$([Environment]::GetFolderPath('MyDocuments'))\Moore PC Mechanic"
 Get-Content "$d\screensaver-history.txt"; Get-Content "$d\screensaver.json"
 if(Test-Path "$d\error-log.txt"){ "ERRORS:"; Get-Content "$d\error-log.txt" }
-foreach($f in 'phone-before','phone-on','phone-off'){ if(Test-Path shots/$f.html){ "HTML|$f"; Get-Content shots/$f.html -Encoding UTF8 | select-string 'class="now"|<p>|<small>' } }
+"--- LOCK TEST"
+Click 'SaverAutoCheck'; Click 'BtnSaverSave'; Start-Sleep 8; Txt 'SaverStatus'
+Click 'SaverRemoteCheck'; Start-Sleep 12; Txt 'SaverRemoteInfo'
+Add-Type 'using System.Runtime.InteropServices; public class L { [DllImport("user32.dll")] public static extern bool SystemParametersInfoW(uint a,uint b,System.IntPtr c,uint d); [DllImport("user32.dll")] public static extern bool LockWorkStation(); }'
+"secure on: " + [L]::SystemParametersInfoW(0x77,1,[IntPtr]::Zero,1)
+curl.exe -s -m 20 -X POST -H "Content-Length: 0" "$u/on" -o NUL -w "ON %{http_code}`n"; Start-Sleep 2
+curl.exe -s -m 10 "$u/" -o shots/lock-a-on.html
+curl.exe -s -m 25 -X POST -H "Content-Length: 0" "$u/off" -o NUL -w "OFF (password on) %{http_code}`n"; Start-Sleep 2
+curl.exe -s -m 10 "$u/" -o shots/lock-b-off.html
+"lock: " + [L]::LockWorkStation(); Start-Sleep 5
+curl.exe -s -m 25 -X POST -H "Content-Length: 0" "$u/on" -o NUL -w "ON (locked) %{http_code}`n"; Start-Sleep 2
+curl.exe -s -m 10 "$u/" -o shots/lock-c-on.html
+curl.exe -s -m 25 -X POST -H "Content-Length: 0" "$u/off" -o NUL -w "OFF (locked) %{http_code}`n"; Start-Sleep 2
+curl.exe -s -m 10 "$u/" -o shots/lock-d-off.html
+Get-Content "$d\screensaver-history.txt" -Tail 8
+"pending: "; Get-Content "$env:LOCALAPPDATA\Moore PC Mechanic\screensaver-pending.txt"
+foreach($f in 'phone-before','phone-on','phone-off','lock-a-on','lock-b-off','lock-c-on','lock-d-off'){ if(Test-Path shots/$f.html){ "HTML|$f"; Get-Content shots/$f.html -Encoding UTF8 | select-string 'class="now"|<p>|<small>' } }
 exit 0
