@@ -997,6 +997,120 @@
                 </ScrollViewer>
             </TabItem>
 
+            <!-- Screensaver (times, start/stop now, phone page) -->
+            <TabItem Header="Screensaver" x:Name="SaverTab">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,14,0,0">
+                <StackPanel>
+
+                    <DockPanel Margin="0,0,0,12" LastChildFill="True">
+                        <Button x:Name="BtnSaverOn" DockPanel.Dock="Left" Style="{StaticResource AccentButton}" Click="BtnSaverOn_Click"
+                                ToolTip="Start the screensaver now. It stays allowed until the next scheduled time.">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE768;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="Turn on now"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="BtnSaverOff" DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Click="BtnSaverOff_Click" Margin="0,0,0,0"
+                                ToolTip="End the screensaver and keep it from starting until the next scheduled time">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE711;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="Turn off"/>
+                            </StackPanel>
+                        </Button>
+                        <StackPanel VerticalAlignment="Center" Margin="14,0,0,0">
+                            <TextBlock x:Name="SaverNow" FontWeight="SemiBold" TextWrapping="Wrap" Text="Reading Windows' screensaver settings…"/>
+                            <TextBlock x:Name="SaverStatus" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Visibility="Collapsed"/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <!-- Times -->
+                    <Border Style="{StaticResource Panel}" Padding="14,10" Margin="0,0,0,12">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,10">
+                                <TextBlock FontWeight="SemiBold" Text="Times" VerticalAlignment="Center"/>
+                                <CheckBox x:Name="SaverAutoCheck" Content="Use these times every day" Foreground="{StaticResource TextBrush}"
+                                          VerticalAlignment="Center" Margin="16,0,0,0" Click="SaverSetting_Changed"/>
+                            </DockPanel>
+                            <WrapPanel>
+                                <TextBlock Text="On at" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <ComboBox x:Name="SaverOnTime" Width="90" IsEditable="True" VerticalAlignment="Center" Margin="0,0,18,0"
+                                          ToolTip="24-hour time, like 1900"/>
+                                <TextBlock Text="Off at" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <ComboBox x:Name="SaverOffTime" Width="90" IsEditable="True" VerticalAlignment="Center" Margin="0,0,18,0"
+                                          ToolTip="24-hour time, like 0700"/>
+                                <TextBlock Text="Starts after" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <ComboBox x:Name="SaverIdle" Width="70" IsEditable="True" VerticalAlignment="Center" Margin="0,0,8,0"
+                                          ToolTip="Minutes without mouse or keyboard, 1 to 120. Remote desktop counts as using the PC."/>
+                                <TextBlock Text="minutes without use" VerticalAlignment="Center" Margin="0,0,18,0"/>
+                                <TextBlock Text="Screensaver" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <ComboBox x:Name="SaverPick" Width="180" VerticalAlignment="Center" SelectionChanged="SaverPick_Changed"/>
+                            </WrapPanel>
+                            <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,10,0,0"
+                                       Text="Between these times the screensaver comes on whenever nobody is using the PC. It stays out of the way while you work, in person or through remote desktop. Outside them it never starts."/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Remote desktop -->
+                    <Border Style="{StaticResource Panel}" Padding="14,10" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock FontWeight="SemiBold" Text="Remoting in" Margin="0,0,0,10"/>
+                            <CheckBox x:Name="SaverAwakeCheck" Content="Keep this PC awake while it's plugged in, so I can always remote in" Foreground="{StaticResource TextBrush}"
+                                      Click="SaverSetting_Changed" ToolTip="A screensaver doesn't block remote desktop, but sleep does. Untick to put your old sleep time back."/>
+                            <TextBlock x:Name="SaverAwakeInfo" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="20,4,0,0"/>
+                            <CheckBox x:Name="SaverPasswordCheck" Content="Ask for my password when the screensaver ends" Foreground="{StaticResource TextBrush}"
+                                      Margin="0,12,0,0" Click="SaverPassword_Click"/>
+                            <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="20,4,0,0"
+                                       Text="Ticked is safer. When you remote in you'll see the Windows lock screen first, so sign in there. This box changes Windows right away."/>
+                        </StackPanel>
+                    </Border>
+
+                    <DockPanel Margin="0,0,0,12" LastChildFill="True">
+                        <Button x:Name="BtnSaverSave" DockPanel.Dock="Left" Style="{StaticResource AccentButton}" Content="Save times and settings" Click="BtnSaverSave_Click"/>
+                        <TextBlock x:Name="SaverSaveInfo" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="4,0,0,0"/>
+                    </DockPanel>
+
+                    <!-- Phone page -->
+                    <Border Style="{StaticResource Panel}" Padding="14,10" Margin="0,0,0,12">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <TextBlock FontWeight="SemiBold" Text="On and off from your phone" VerticalAlignment="Center"/>
+                                <CheckBox x:Name="SaverRemoteCheck" Content="Phone page on" Foreground="{StaticResource TextBrush}"
+                                          VerticalAlignment="Center" Margin="16,0,0,0" Click="SaverRemote_Click"/>
+                            </DockPanel>
+                            <TextBlock x:Name="SaverRemoteInfo" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
+                            <WrapPanel Margin="0,10,0,0">
+                                <Button x:Name="BtnSaverLink" Style="{StaticResource GhostButton}" Click="BtnSaverLink_Click" Content="Show phone link"/>
+                                <Button x:Name="BtnSaverCopy" Style="{StaticResource GhostButton}" Click="BtnSaverCopy_Click" Content="Copy link"
+                                        ToolTip="For your home PC: paste it into a browser there and bookmark it"/>
+                                <Button x:Name="BtnSaverNewKey" Style="{StaticResource GhostButton}" Click="BtnSaverNewKey_Click" Content="New link"
+                                        ToolTip="Makes a new link and stops every old one from working, for example after losing a phone"/>
+                            </WrapPanel>
+                            <StackPanel x:Name="SaverLinkPanel" Orientation="Horizontal" Margin="0,12,0,0" Visibility="Collapsed">
+                                <Border Background="White" CornerRadius="6" Padding="4">
+                                    <Image x:Name="SaverQr" Width="180" Height="180" RenderOptions.BitmapScalingMode="NearestNeighbor"
+                                           AutomationProperties.Name="QR code of the phone link"/>
+                                </Border>
+                                <StackPanel Margin="16,0,0,0" VerticalAlignment="Center" MaxWidth="560">
+                                    <TextBlock TextWrapping="Wrap" Text="Turn on Tailscale on your phone, then scan this with the camera. Add the page to your home screen so it's one tap next time."/>
+                                    <TextBox x:Name="SaverLinkText" IsReadOnly="True" TextWrapping="Wrap" Margin="0,10,0,0" Style="{StaticResource SearchBox}"/>
+                                    <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                               Text="Anyone on your Tailscale with this link can use the two buttons. It can't unlock the PC or do anything else."/>
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Panel}" Padding="14,10" Margin="0,0,0,8">
+                        <StackPanel>
+                            <TextBlock FontWeight="SemiBold" Text="What happened" Margin="0,0,0,6"/>
+                            <TextBox x:Name="SaverLog" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="180" VerticalScrollBarVisibility="Auto"
+                                     Background="Transparent" BorderThickness="0" Foreground="{StaticResource MutedBrush}" Text="Nothing yet."/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
             <!-- Drivers -->
             <TabItem Header="Drivers" x:Name="DriversTab">
                 <Grid Margin="0,14,0,0">

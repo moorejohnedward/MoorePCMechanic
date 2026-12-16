@@ -35,6 +35,10 @@ Built for video calls on a wireless headset. **Audio Guard** keeps your chosen h
 
 **LED control** through the free OpenRGB app (motherboard light headers, Razer, Logitech, Corsair and more). Pick an effect (solid, breathing, color cycle, rainbow wave, flashing, starlight, off), a color, speed and brightness, and **Apply look**. Build a **schedule** of looks by time of day (for example 0700 green, 1900 off) and tick it to run every day; it also puts the right look back after sign-in and when the PC wakes. Click **Set up OpenRGB** once so OpenRGB starts in the tray at sign-in with its server on.
 
+## Screensaver (v0.10)
+
+Set the times the **screensaver** comes on and goes off every day, or use **Turn on now** and **Turn off**. It never covers the screen while someone is using the PC, in person or through remote desktop, and one box keeps the PC awake so remote desktop can always reach it. Tick **Phone page on** and scan the code to get an on button and an off button on your phone. The page only works through your own Tailscale and can't unlock the PC.
+
 ## What's in Phase 1 (v0.1)
 
 - **Overview** - live tiles for CPU, GPU, video memory, system memory and the hottest drive, plus a full hardware inventory: exact CPU, motherboard and BIOS, every RAM stick with slot, part number and speed, GPU with VRAM and driver version, drives with health and free space, USB controllers (shows add-in cards), network.
