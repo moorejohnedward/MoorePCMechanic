@@ -1,8 +1,41 @@
 # Changelog - Moore PC Mechanic
 
-## v0.7.1 - Nov 29, 2026 (Security fixes)
-- **The weekly tune-up and the security-pause resume now run a protected copy of the app** in C:\Program Files\Moore PC Mechanic, where only administrators can change files. These tasks run with admin rights; before, they started the .exe in your own folder, so any program running as you could have swapped that file and gotten admin rights the next Sunday. Tasks made by older versions move over automatically the next time you open the app with **Restart as admin**, and the protected copy is updated then too.
+## v0.10.1 - Dec 15, 2026 (Security fixes)
+- **Everything the app runs on its own with admin rights now runs a protected copy of the app** in C:\Program Files\Moore PC Mechanic, where only administrators can change files: the weekly tune-up, the security-pause resume, the Printer guard and the Lights schedule. Before, those Windows tasks started the .exe in your own folder, so any program running as you could have swapped that file and gotten admin rights the next time one ran.
+- **One thing to do:** open the app once with **Restart as admin**. That moves your existing tasks over. The protected copy is brought up to date each time the app runs as admin, so do it after updates too.
 - **Updates must pass their safety check.** The updater now refuses any release that has no SHA-256 fingerprint, or whose fingerprint is empty, unreadable or doesn't match. Before, a release missing its fingerprint file would have installed unchecked.
+
+## v0.10.0 - Dec 15, 2026 (Screensaver)
+- **New Screensaver tab.**
+  - **Times:** set when the screensaver comes on and goes off every day (for example on at 1900, off at 0700), how many minutes without use before it starts, and which screensaver to show. It never covers the screen while someone is using the PC, in person or through remote desktop.
+  - **Turn on now / Turn off:** starts or ends it right away. Your choice holds until the next scheduled time.
+  - **Remoting in:** one box keeps the PC awake while it's plugged in, because sleep is what cuts off remote desktop. Untick it and your old sleep time comes back. Another box sets whether Windows asks for a password when the screensaver ends.
+- **On and off from your phone:** tick **Phone page on**, scan the code, and your phone or home PC gets a page with an on button and an off button.
+  - It only works through your own Tailscale. It isn't open to the shop Wi-Fi or the internet, and the link has a private key in it. **New link** stops every old link.
+  - It can only turn the screensaver on and off. It can't unlock the PC.
+  - It starts by itself when you sign in, and comes back within 5 minutes if it ever stops.
+- Settings are kept in Documents\Moore PC Mechanic\screensaver.json, and everything that happened in screensaver-history.txt (shown on the tab).
+
+## v0.9.0 - Dec 6, 2026 (Lights)
+- **New Lights tab** for RGB lighting through the free OpenRGB app, which runs the motherboard's light headers (case fans), Razer, Logitech, Corsair and more from one place.
+  - **Look:** pick an effect (Solid color, Breathing, Color cycle, Rainbow wave, Flashing, Starlight or Off), a color (swatches or any 6-digit hex code), speed and brightness, then **Apply look**. **Lights off** turns everything off.
+  - Each device gets the closest effect it has, since Razer says "Spectrum Cycle" where Gigabyte says "Color Cycle". A device without that effect shows the plain color, and the tab says which.
+  - **Schedule:** a list of times, each with its own look (for example 0700 green, 1200 rainbow wave, 1900 off). Tick **Run this schedule every day** and Windows switches the lights at each time with no window. It also puts the right look back a minute after sign-in and 15 seconds after the PC wakes. If the PC was off at a switch time, it switches as soon as it's back on.
+  - **Set up OpenRGB:** makes OpenRGB start at sign-in, minimized to the tray, with its local server on. The motherboard's light headers only hold a color while OpenRGB keeps running, so the app sends its commands to that running copy. If OpenRGB is open without the server, the app restarts it with the server on.
+  - Saving the schedule **replaces scheduled tasks made by hand in PowerShell** that run OpenRGB, so two schedules never fight over the lights.
+- Settings are kept in Documents\Moore PC Mechanic\lights.json, and everything the lights did in lights-history.txt (shown on the tab).
+
+## v0.8.0 - Nov 29, 2026 (Fix printer + Printer guard)
+- **New "Fix printer" button** (top of the window) and **Printers tab.** One click fixes everything it finds, with no questions:
+  - Starts the Windows print service if it stopped, and sets it to start with Windows.
+  - Brings printers that Windows marked **offline** or **paused** back online.
+  - Printers connected by **auto-detect (WSD)** or a **USB cable**, which lose the printer after it's switched off and on, are moved to the printer's **fixed network address** (found from the printer's name, Windows' device list, or another printer of the same model).
+  - Turns off Windows' **SNMP status check** on network printers, which leaves a printer stuck "offline" after it was switched off for the night.
+  - **Stuck jobs:** sends them to the printer again; jobs stuck for more than 12 hours are cleared so they stop blocking the queue. The print service is restarted when needed.
+  - If the printer isn't answering yet (just switched on and still warming up), it waits up to 3 minutes before giving up.
+- **Printer guard:** tick it on the Printers tab and Windows Task Scheduler runs the same fixes every 5 minutes (and a minute after sign-in), with no window. It does nothing while the printer is switched off or everything is fine, so a printer that's turned off every night is working again a few minutes after it's turned back on.
+- Each printer shows how it's connected, its address and whether it's answering, what's in the queue, and buttons for its **Queue** and **Printer settings**.
+- Everything fixed is kept in Documents\Moore PC Mechanic\printer-history.txt.
 
 ## v0.7.0 - Nov 23, 2026 (System check: hardware + security diagnostic)
 - **New System check tab and header button.** One click runs a full hardware and security check side by side, built for bringing an old PC back to life. It only reads; every fix is its own button.

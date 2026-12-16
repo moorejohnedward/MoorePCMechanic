@@ -27,6 +27,18 @@ Built for video calls on a wireless headset. **Audio Guard** keeps your chosen h
 
 **System check** (top of the window) runs a full hardware and security check, made for bringing an old PC back to life: drive health and bad sectors, crashes and sudden power losses, hardware errors, memory, temperatures and fans, power-supply voltages and the CMOS battery, the clock, problem devices, Windows 11 readiness, whether Windows still gets security updates, and risky or outdated software. Then run the **quick memory test** and the **power & cooling test** (full load on the processor and graphics card while it watches temperatures and voltages; if the PC shuts off, the app tells you next time). Run as admin for the full picture. **Save report** keeps it all in one text file.
 
+## Printers (v0.8)
+
+**Fix printer** (top of the window) brings printers back online, moves printers that lose their connection when they're switched off (WSD auto-detect or USB) to the printer's fixed network address, turns off Windows' SNMP status check that leaves printers stuck "offline", restarts the print service and clears stuck jobs, all in one click. Tick **Printer guard** on the Printers tab to have it check every 5 minutes on its own, so a printer that's turned off every night works again a few minutes after it's turned back on.
+
+## Lights (v0.9)
+
+**LED control** through the free OpenRGB app (motherboard light headers, Razer, Logitech, Corsair and more). Pick an effect (solid, breathing, color cycle, rainbow wave, flashing, starlight, off), a color, speed and brightness, and **Apply look**. Build a **schedule** of looks by time of day (for example 0700 green, 1900 off) and tick it to run every day; it also puts the right look back after sign-in and when the PC wakes. Click **Set up OpenRGB** once so OpenRGB starts in the tray at sign-in with its server on.
+
+## Screensaver (v0.10)
+
+Set the times the **screensaver** comes on and goes off every day, or use **Turn on now** and **Turn off**. It never covers the screen while someone is using the PC, in person or through remote desktop, and one box keeps the PC awake so remote desktop can always reach it. Tick **Phone page on** and scan the code to get an on button and an off button on your phone. The page only works through your own Tailscale and can't unlock the PC.
+
 ## What's in Phase 1 (v0.1)
 
 - **Overview** - live tiles for CPU, GPU, video memory, system memory and the hottest drive, plus a full hardware inventory: exact CPU, motherboard and BIOS, every RAM stick with slot, part number and speed, GPU with VRAM and driver version, drives with health and free space, USB controllers (shows add-in cards), network.

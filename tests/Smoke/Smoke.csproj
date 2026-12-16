@@ -11,6 +11,7 @@
   <ItemGroup>
     <Compile Include="..\..\MoorePCMechanic\Services\AppEnv.cs" />
     <Compile Include="..\..\MoorePCMechanic\Services\UpdateService.cs" />
+    <Compile Include="..\..\MoorePCMechanic\Services\ProtectedCopy.cs" />
     <Compile Include="..\..\MoorePCMechanic\Services\DriverService.cs" />
     <Compile Include="..\..\MoorePCMechanic\Services\BenchmarkService.cs" />
     <Compile Include="..\..\MoorePCMechanic\Services\GpuBenchmark.cs" />
@@ -26,6 +27,10 @@
     <Compile Include="..\..\MoorePCMechanic\Services\MemoryTest.cs" />
     <Compile Include="..\..\MoorePCMechanic\Services\StressTest.cs" />
     <Compile Include="..\..\MoorePCMechanic\Services\AmdGpuService.cs" />
+    <Compile Include="..\..\MoorePCMechanic\Services\PrinterService.cs" />
+    <Compile Include="..\..\MoorePCMechanic\Services\LightingService.cs" />
+    <Compile Include="..\..\MoorePCMechanic\Services\ScreensaverService.cs" />
+    <Compile Include="..\..\MoorePCMechanic\Services\ScreensaverService.Remote.cs" />
     <PackageReference Include="System.Management" Version="10.0.15" />
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />

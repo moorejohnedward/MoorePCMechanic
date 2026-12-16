@@ -152,9 +152,69 @@ All three were fixed. The NVIDIA lookup returned the current driver (621.14) for
 **Concepts:** S.M.A.R.T. and binary parsing, WMI associations (`GetRelated`), Windows event log XPath, hardware error architecture (WHEA), bug check codes, ATX power-supply tolerances, HTTP date headers, firmware types (UEFI vs BIOS), TPM, software lifecycle data, memory-test pattern design, stress testing and crash detection across restarts.
 - **AMD Radeon** (`Services/AmdGpuService.cs`): AMD has no public per-card driver lookup like NVIDIA's, and splits cards across driver branches, so the app reads what's installed instead of guessing download links. AMD's installer writes the Adrenalin release into the display adapter's class key (`HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-...}\000N`, value `RadeonSoftwareVersion`), matched to the card by `DriverDesc`. The card name decides the branch (RX 5000+ current, RX 400/500 and Vega older, HD/R7/R9 legacy), with unit tests in the smoke test. Updating is handed to AMD Software: Adrenalin Edition or AMD's Auto-Detect tool.
 
+
 ---
 
-## 2026-11-29: v0.7.1, security fixes (security review)
+## 2026-11-29: v0.8, Fix printer and Printer guard
+
+**Goal:** the shop copier (Konica Minolta bizhub C250i) is switched off every night because it uses a lot of power, and printing, especially from the hydrostatic test PC, doesn't work right after it's turned back on. One button should fix it, and the PC should fix itself without anyone clicking anything.
+
+**Built** (`Services/PrinterService.cs`, `MainWindow.Printers.cs`)
+- **Reading the setup:** WMI `Win32_Printer` (port, driver, `WorkOffline`, `ExtendedPrinterStatus` 7 = offline, 8 = paused), `Win32_TCPIPPrinterPort` (host address, SNMP) and `Win32_PrintJob` (status, time submitted). The port name tells how a printer is connected: a Standard TCP/IP port, `WSD-…` (Web Services for Devices), `USB…`/`DOT4…`, a `\\server\printer` share, or a software printer (PDF, XPS, OneNote) that's skipped.
+- **Finding the printer's address** when it's on WSD or USB: an IP in the printer's own name, then Windows' WSD device list in the registry (`HKLM\SYSTEM\CurrentControlSet\Enum\SWD\DAFWSDProvider`, `LocationInformation` holds the device's URL), then another printer of the same model (matched on model numbers like "C250i") that already has a fixed address.
+- **Is it on?** A TCP connection to the printing ports (9100 RAW, 631 IPP, 515 LPD) or its web page (80), 1.5 seconds each.
+- **Fixes:** `sc.exe` for the print spooler; PowerShell's PrintManagement cmdlets (`Add-PrinterPort`, `Set-Printer -PortName`, `Restart-PrintJob`, `Remove-PrintJob`) through `-EncodedCommand` so printer names with quotes or spaces can't break the command; the port's `SNMP Enabled` registry value under the Standard TCP/IP Port monitor; WMI `Put()` for `WorkOffline` and the `Resume` method for paused printers. While the spooler is stopped, spool files older than 12 hours are removed (jobs stuck "deleting").
+- **Printer guard:** a hidden scheduled task (logon trigger plus a time trigger repeating every 5 minutes) runs `MoorePCMechanic.exe --fix-printers` with no window. It only acts when a printer answers but has a problem, and won't repeat the same fix within an hour, so a printer that's simply switched off overnight produces no noise.
+
+**Concepts:** the Windows print spooler and port monitors, WSD vs Standard TCP/IP ports, SNMP printer status, WMI methods and writable properties, TCP port probing, idempotent self-healing automation.
+
+
+---
+
+## 2026-12-05/06: v0.9, Lights (RGB looks on a schedule)
+
+**Goal:** the shop PC's RGB (Razer BlackWidow keyboard, Basilisk mouse, Firefly mousepad, Tartarus keypad, and the case fans) should follow a daily schedule (green by day, off from 1900 to 0700) without anyone clicking anything. Then: a simple LED tab to pick colors, cycles and patterns, and set times.
+
+**Hardware lesson first:** the case fans weren't controllable by any software. They were plugged into CyberPowerPC's own little ARGB hub (board GYPCB-21045A-1), which takes its commands only from the case's LED button ("RESET SW" cable) and has no motherboard sync input fitted. Moving the fans' 3-pin 5 V ARGB plugs from the hub to the motherboard's ARGB_V2 headers put them under software control. Daisy-chained ARGB fans share one data line, so the motherboard treats a chain as one longer LED strip. In OpenRGB, each Gigabyte ARGB header starts with a zone size of 0 LEDs and has to be resized before it lights; one header also had its color order set to OFF.
+
+**Debugging the schedule (two days, three wrong turns):**
+1. *Profiles:* the first version ran `OpenRGB.exe --noautoconnect --profile "Off"`. The task ran, but OpenRGB printed "Profile not found or empty": this OpenRGB build kept the profiles somewhere other than its `profiles` folder (still empty after re-saving), so the command line never found them. **Lesson:** read the tool's output before guessing; "it ran" is not "it worked".
+2. *Permissions:* OpenRGB also printed PawnIO "Permission Denied" errors. Running as administrator removed those, but the fans still didn't change: those errors were about RAM and SMBus devices, not this board's lighting controller.
+3. *Options:* in OpenRGB 1.1 `-s` means **speed** and the zone-size option is `-sz`. My first zone-size commands had silently set speed. **Lesson:** check the exact version's `--help`, not docs from another version.
+4. *The real cause:* setting the motherboard to green **in the OpenRGB window** worked instantly, while every command-line attempt failed. The motherboard headers only hold a color while OpenRGB keeps running. A command-line copy sets the color, exits, and the board falls back to its stored effect. The Razer devices keep their color, which is why only the fans looked broken.
+5. *Fix:* OpenRGB runs in the tray with its SDK server on (`--server --startminimized`, enabled with OpenRGB's own `--autostart-enable`). Without `--noautoconnect`, OpenRGB's command line connects to that local server "instead of detecting devices from this instance" (from OpenRGB's ResourceManager source), so the running copy applies the change and keeps holding it.
+
+**Built** (`Services/LightingService.cs`, `MainWindow.Lights.cs`)
+- **Looks:** effect + color + speed + brightness. The app asks OpenRGB for every device's modes (`OpenRGB -ld`, parsed from lines like `Modes: Direct Static "Spectrum Cycle" [Breathing]`) and maps each app effect to the closest mode name per device: a small synonym table (Color cycle = "Spectrum Cycle" on Razer, "Color Cycle" on Gigabyte). One command applies everything: `-d 0 -m "Breathing" -c 00FF00 -s 50 -b 100 -d 4 -m ...`. A device without the effect gets the plain color, and the tab says so. Off is Direct black rather than a hardware Off mode, because Direct is what the motherboard headers follow.
+- **Server check:** before every change, the app checks TCP 127.0.0.1:6742. If OpenRGB isn't running, it starts it in the tray with the server. If it's running without the server (opened from the Start menu), it's restarted with it, because a second copy can't take the motherboard lights from the first.
+- **Schedule:** a list of (time, look) rows in `lights.json`. One task gets a daily trigger per row, plus sign-in (1 minute delay) and wake from sleep (event trigger on `Microsoft-Windows-Power-Troubleshooter` event 1, 15 seconds delay). Every run executes `MoorePCMechanic.exe --lights-auto`, which applies the row in charge now: the latest row at or before the current time, or yesterday's last row before the first one. That makes extra runs harmless (idempotent), and a restart after a power outage puts the right look back by itself.
+- **No double schedules:** saving finds and deletes any other scheduled task whose action runs OpenRGB.exe (the hand-made PowerShell "RGB Schedule"), by reading `schtasks /Query /FO CSV /V`.
+
+**Concepts:** addressable RGB (5 V, data, ground; WS2812-style LED chains), ARGB headers vs 12 V RGB headers, vendor lock-in vs open protocols, client/server control of hardware (one process owns the device, others talk to it), command-line automation of a GUI app, Task Scheduler event triggers, idempotent scheduled jobs, time windows that wrap past midnight, debugging by isolating one variable at a time.
+
+
+---
+
+## 2026-12-15: v0.10, Screensaver (times, remote desktop, phone switch)
+
+**Goal:** set on and off times for the screensaver, still be able to remote in, and turn the screensaver on and off from somewhere else.
+
+**Design decisions** (`Services/ScreensaverService.cs`, `Services/ScreensaverService.Remote.cs`, `MainWindow.Screensaver.cs`)
+- **The schedule flips a switch instead of starting the screensaver.** Windows' own idle timer decides when it shows. If the app started it at 1900 on the dot, it would cover the screen in the middle of a call or a remote session. Mouse and keyboard from remote desktop reset the same idle timer, so a remote user counts as someone at the PC.
+- **Sleep, not the screensaver, is what blocks remoting in.** The tab reads the plugged-in sleep and hibernate times from the power plan (`PowerReadACValueIndex`) and can set them to never. The old values are saved with the plan's ID, so unticking puts back exactly what was there.
+- **Manual choice vs schedule:** a hand-made on or off is stored with its time and wins until the next scheduled time. `Wanted()` is a pure function of (settings, override, now), so the midnight cases are covered by tests instead of by waiting up.
+- **Starting it:** the same message Windows uses (`WM_SYSCOMMAND` / `SC_SCREENSAVE`), so Windows still locks afterwards when the password box is ticked. **Stopping it:** closing the `.scr` program. With the password on, Windows shows the lock screen next. The app never tries to get past it.
+- **Found by rehearsing it on a real Windows machine:** the first version's phone **Turn off** failed exactly when it was needed, with "operation in progress". A measuring script showed why: `SystemParametersInfo` refuses screensaver changes while one is showing, *and keeps refusing after it has closed* until Windows sees mouse or keyboard input, which never comes when the button is pressed on a phone. Now the app closes the screensaver, nudges the mouse one pixel and back with `SendInput`, then changes the setting. Windows ignores that nudge at the lock screen, so there the change is written down and made at unlock (a `SessionUnlock` trigger on the schedule task, or the phone page's helper). **Lesson:** compiling and unit tests didn't show this; pressing the real button did. And measure before fixing: my first fix (close it first, then retry for 3 seconds) was a guess and failed the same way.
+- **Phone page:** a small `TcpListener` web server with no scripts and two POST buttons. Layers: it listens only on the Tailscale address (100.64.0.0/10, on an adapter named Tailscale), the firewall rule only allows that range, and the link holds a 24-character random key compared in constant time. Opening a link never changes anything; only the buttons do (GET vs POST), and the answer redirects so a refresh doesn't press the button again.
+- **Least privilege:** both Windows tasks run without admin rights. Admin is only needed once, to add the firewall rule.
+- **Staying up:** a task starts the helper at sign-in and again every 5 minutes. A named mutex makes extra copies quit, so the same task is both the starter and the watchdog, including after the app updates itself and closes the old copy.
+
+**Concepts:** Win32 `SystemParametersInfo`, idle timers, terminal-services session state (locked or not), power plans and their GUIDs, pure functions for time logic, overlay networks (WireGuard/Tailscale) and the CGNAT address range, HTTP by hand (request line, status codes, POST/redirect/GET), defense in depth, least privilege, watchdogs and single-instance mutexes.
+
+
+---
+
+## 2026-11-29 and 12-15: v0.10.1, security fixes (security review)
 
 **Why:** security review of all of John's apps, held to the same standard as kht-checkin.
 
@@ -166,3 +226,5 @@ All three were fixed. The NVIDIA lookup returned the current driver (621.14) for
 **To test on SHOP-DESK:** open the app, Restart as admin, then check Task Scheduler: Moore PC Mechanic folder > "Automatic tune-up" > Actions should show `C:\Program Files\Moore PC Mechanic\MoorePCMechanic.exe --tuneup`. Right-click > Run, and a new line should appear in Documents\Moore PC Mechanic\tuneup-history.txt.
 
 **Concepts:** privilege escalation through writable task binaries, Windows file permissions (ACL inheritance under Program Files), fail open vs. fail closed. A fingerprint next to the download proves the file arrived intact, not who built it; proving that needs a signature from a key kept off GitHub (see the security plan).
+
+**Dec 15, bringing it up to date:** this work waited in a pull request as v0.7.1 while v0.8 to v0.10 went out, so it no longer merged cleanly. Reading it against the newer code turned up more than text conflicts: the Printer guard (v0.8) and the Lights schedule (v0.9) were written after the review and had the same weakness. Both now start the protected copy and are moved over on an admin start like the others. The screensaver tasks run without admin rights, so they don't need it. Also fixed: replacing a copy that's running fails with "access denied" rather than a sharing error, which the first version didn't catch. The smoke test now reads every task the app makes and fails if one with admin rights points anywhere but the protected copy. **Lesson:** a security fix that sits unmerged doesn't protect anything, and new code keeps repeating the old pattern until a test forbids it.

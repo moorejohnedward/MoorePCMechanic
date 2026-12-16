@@ -20,6 +20,44 @@ public partial class App : Application
             return;
         }
 
+        // Printer guard (Windows Task Scheduler runs "MoorePCMechanic.exe --fix-printers" every 5 minutes): no window.
+        if (e.Args.Contains("--fix-printers"))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            base.OnStartup(e);
+            Task.Run(PrinterService.RunGuard).ContinueWith(_ => Dispatcher.Invoke(() => Shutdown()));
+            return;
+        }
+
+        // Lights schedule (Windows Task Scheduler runs "MoorePCMechanic.exe --lights-auto"): no window.
+        // Applies the look for the current time from Documents\Moore PC Mechanic\lights.json.
+        if (e.Args.Contains("--lights-auto"))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            base.OnStartup(e);
+            Task.Run(LightingService.RunAuto).ContinueWith(_ => Dispatcher.Invoke(() => Shutdown()));
+            return;
+        }
+
+        // Screensaver schedule (Windows Task Scheduler runs "MoorePCMechanic.exe --screensaver-auto"): no window.
+        if (e.Args.Contains("--screensaver-auto"))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            base.OnStartup(e);
+            Task.Run(ScreensaverService.RunAuto).ContinueWith(_ => Dispatcher.Invoke(() => Shutdown()));
+            return;
+        }
+
+        // Screensaver phone page ("MoorePCMechanic.exe --screensaver-remote"): no window, keeps running until it's
+        // switched off on the Screensaver tab. Only reachable through Tailscale.
+        if (e.Args.Contains("--screensaver-remote"))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            base.OnStartup(e);
+            Task.Run(ScreensaverService.RunRemoteAsync).ContinueWith(_ => Dispatcher.Invoke(() => Shutdown()));
+            return;
+        }
+
         // Security pause ran out (Windows Task Scheduler runs "MoorePCMechanic.exe --resume-security"): no main window.
         if (e.Args.Contains("--resume-security"))
         {
