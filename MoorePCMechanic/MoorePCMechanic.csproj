@@ -18,11 +18,11 @@
 
   <ItemGroup>
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
-    <PackageReference Include="System.Management" Version="10.0.15" />
+    <PackageReference Include="System.Management" Version="10.0.16" />
     <PackageReference Include="NAudio.Wasapi" Version="2.4.0" />
     <!-- Direct3D 11 compute shaders for the graphics benchmark -->
-    <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
-    <PackageReference Include="Vortice.D3DCompiler" Version="3.8.3" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.9.0" />
+    <PackageReference Include="Vortice.D3DCompiler" Version="3.9.0" />
     <!-- QR code for the screensaver's phone link (MIT license) -->
     <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>
