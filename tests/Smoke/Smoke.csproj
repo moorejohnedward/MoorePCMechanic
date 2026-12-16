@@ -11,6 +11,8 @@
   <ItemGroup>
     <Compile Include="..\..\MoorePCMechanic\Services\AppEnv.cs" />
     <Compile Include="..\..\MoorePCMechanic\Services\UpdateService.cs" />
+    <Compile Include="..\..\MoorePCMechanic\Services\ProtectedCopy.cs" />
+    <Compile Include="..\..\MoorePCMechanic\Services\Safe.cs" />
     <Compile Include="..\..\MoorePCMechanic\Services\DriverService.cs" />
     <Compile Include="..\..\MoorePCMechanic\Services\BenchmarkService.cs" />
     <Compile Include="..\..\MoorePCMechanic\Services\GpuBenchmark.cs" />

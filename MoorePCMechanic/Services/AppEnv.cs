@@ -54,10 +54,7 @@ public static class AppEnv
         }
     }
 
-    public static void OpenFolder(string path)
-    {
-        try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true }); } catch { }
-    }
+    public static void OpenFolder(string path) => Safe.Open(path);
 
     // ---- Physical memory (more reliable than sensor names) ----
 

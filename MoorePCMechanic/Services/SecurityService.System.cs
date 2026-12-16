@@ -61,7 +61,7 @@ public static partial class SecurityService
         if (id.StartsWith("guest-off:"))
         {
             var name = id["guest-off:".Length..];
-            var (code, output) = TuneUpService.Run("net.exe", $"user \"{name}\" /active:no", 30);
+            var (code, output) = Safe.RunArgs("net.exe", 30, "user", name, "/active:no");
             return code == 0 ? $"The {name} account is turned off." : "Couldn't turn it off: " + LastLine(output);
         }
         return null;

@@ -142,8 +142,14 @@ public static class LightingService
             }
             catch { }
         }
+        // With admin rights, only a copy where other programs can't have changed it.
+        if (AppEnv.IsAdmin()) candidates.RemoveAll(c => !InProgramFiles(c));
         return candidates.FirstOrDefault(File.Exists);
     }
+
+    internal static bool InProgramFiles(string path) =>
+        new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 }.Select(Environment.GetFolderPath)
+            .Any(pf => pf.Length > 0 && Path.GetFullPath(path).StartsWith(pf + "\\", StringComparison.OrdinalIgnoreCase));
 
     private static string RequireOpenRgb() =>
         FindOpenRgb() ?? throw new InvalidOperationException("OpenRGB isn't installed. Click Get OpenRGB, install it, then click Set up OpenRGB.");
@@ -317,9 +323,8 @@ public static class LightingService
         var exe = FindOpenRgb();
         try
         {
-            Process.Start(exe != null
-                ? new ProcessStartInfo(exe, IsServerUp() ? "" : "--server") { UseShellExecute = true }
-                : new ProcessStartInfo(DownloadPage) { UseShellExecute = true });
+            if (exe == null) Safe.Open(DownloadPage);
+            else Process.Start(new ProcessStartInfo(exe, IsServerUp() ? "" : "--server") { UseShellExecute = true });
         }
         catch { }
     }
@@ -388,7 +393,22 @@ public static class LightingService
             return "Schedule saved and turned off." + Replaced(replaced);
         }
 
-        var exe = UpdateService.CurrentExePath;
+        var summary = CreateTask(config);
+        WriteHistory("Schedule saved: " + summary);
+        return $"Schedule is on: {summary}." + Replaced(replaced);
+    }
+
+    /// <summary>Re-creates an existing schedule task. Versions before 0.10.2 ran it with admin rights, which it never needed. Used by <see cref="ProtectedCopy.UpgradeScheduledTasks"/>.</summary>
+    public static void RefreshTask()
+    {
+        var c = LoadConfig();
+        if (c.Enabled && c.Slots.Count > 0 && ScheduleTaskExists()) CreateTask(c);
+    }
+
+    /// <summary>Creates the task and returns the schedule in words. Needs admin.</summary>
+    private static string CreateTask(LightsConfig config)
+    {
+        var exe = UpdateService.CurrentExePath; // fine here: this task runs without admin rights
         var user = System.Security.Principal.WindowsIdentity.GetCurrent().Name;
         string Esc(string s) => System.Security.SecurityElement.Escape(s) ?? "";
         var triggers = new StringBuilder();
@@ -419,7 +439,7 @@ public static class LightingService
     <Principal id=""Author"">
       <UserId>{Esc(user)}</UserId>
       <LogonType>InteractiveToken</LogonType>
-      <RunLevel>HighestAvailable</RunLevel>
+      <RunLevel>LeastPrivilege</RunLevel>
     </Principal>
   </Principals>
   <Settings>
@@ -438,13 +458,9 @@ public static class LightingService
     <Exec><Command>{Esc(exe)}</Command><Arguments>--lights-auto</Arguments></Exec>
   </Actions>
 </Task>";
-        var file = Path.Combine(Path.GetTempPath(), "MoorePCMechanic-lights.xml");
-        File.WriteAllText(file, xml, Encoding.Unicode);
-        var (code, output) = Run("schtasks.exe", $"/Create /TN \"{TaskName}\" /XML \"{file}\" /F", 30);
-        try { File.Delete(file); } catch { }
+        var (code, output) = Safe.CreateTask(TaskName, xml);
         if (code != 0) throw new InvalidOperationException(output.Trim());
-        WriteHistory("Schedule saved: " + summary);
-        return $"Schedule is on: {summary}." + Replaced(replaced);
+        return summary;
     }
 
     /// <summary>Names of scheduled tasks made outside the app (PowerShell) whose action runs OpenRGB, like "RGB Schedule".</summary>

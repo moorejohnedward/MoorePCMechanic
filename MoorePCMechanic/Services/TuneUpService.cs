@@ -277,7 +277,8 @@ public static class TuneUpService
         var u = LastUndo();
         if (u == null) return "There's no tune-up to undo.";
         var done = new List<string>();
-        if (u.PowerSchemeBefore != null) { Run("powercfg.exe", "/setactive " + u.PowerSchemeBefore, 30); done.Add("power plan"); }
+        // The undo file is in Documents, where any program can change it, so only the kinds of values a tune-up writes are accepted.
+        if (Guid.TryParse(u.PowerSchemeBefore, out var plan)) { Run("powercfg.exe", "/setactive " + plan, 30); done.Add("power plan"); }
         if (u.GameModeChanged)
         {
             using var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\GameBar");
@@ -288,7 +289,7 @@ public static class TuneUpService
         if (u.HagsChanged)
         {
             using var k = Registry.LocalMachine.CreateSubKey(@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers");
-            if (u.HagsBefore is int hv) k.SetValue("HwSchMode", hv, RegistryValueKind.DWord);
+            if (u.HagsBefore is 1 or 2) k.SetValue("HwSchMode", u.HagsBefore.Value, RegistryValueKind.DWord);
             else k.DeleteValue("HwSchMode", false);
             done.Add("GPU scheduling (after restart)");
         }
@@ -296,6 +297,8 @@ public static class TuneUpService
         {
             var p = entry.Split('|', 3);
             if (p.Length != 3 || !Enum.TryParse<RegistryHive>(p[0], out var hive)) continue;
+            if (hive is not (RegistryHive.CurrentUser or RegistryHive.LocalMachine)
+                || !StartupLists.Any(l => p[1].Equals(ApprovedRoot + l, StringComparison.OrdinalIgnoreCase))) continue;
             try
             {
                 using var root = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
@@ -378,7 +381,7 @@ public static class TuneUpService
             Run("schtasks.exe", $"/Delete /TN \"{TaskName}\" /F", 30);
             return "Automatic tune-up turned off.";
         }
-        var exe = UpdateService.CurrentExePath;
+        var exe = ProtectedCopy.Refresh(); // admin task: run the copy only admins can change (see ProtectedCopy.cs)
         var start = DateTime.Today.AddHours(hour);
         var user = System.Security.Principal.WindowsIdentity.GetCurrent().Name;
         var xml = $@"<?xml version=""1.0"" encoding=""UTF-16""?>
@@ -414,10 +417,7 @@ public static class TuneUpService
     <Exec><Command>{System.Security.SecurityElement.Escape(exe)}</Command><Arguments>--tuneup</Arguments></Exec>
   </Actions>
 </Task>";
-        var file = Path.Combine(Path.GetTempPath(), "MoorePCMechanic-tuneup-task.xml");
-        File.WriteAllText(file, xml, System.Text.Encoding.Unicode);
-        var (code, output) = Run("schtasks.exe", $"/Create /TN \"{TaskName}\" /XML \"{file}\" /F", 30);
-        try { File.Delete(file); } catch { }
+        var (code, output) = Safe.CreateTask(TaskName, xml);
         if (code != 0) throw new InvalidOperationException(output.Trim());
         return $"Automatic tune-up is on: every {day} at {hour:00}00 (or soon after, if the PC was off or asleep).";
     }
@@ -464,20 +464,42 @@ public static class TuneUpService
     //  Helpers: junk
     // =====================================================================
 
+    /// <summary>
+    /// The folders to clean, as they really are on disk. Windows lets any program change where "the temp folder" points,
+    /// so with admin rights your own folders only count while they're really inside your user folder, and Windows' folders
+    /// only while they haven't been replaced by a link.
+    /// </summary>
     private static IEnumerable<(string Path, TimeSpan MinAge)> JunkTargets()
+    {
+        var profile = Safe.RealPath(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        bool admin = AppEnv.IsAdmin();
+        foreach (var (path, age, yours) in JunkFolders())
+        {
+            if (Safe.RealPath(path) is not { } real) continue;
+            if (admin && !IsSafeJunkFolder(path, real, yours, profile)) continue;
+            yield return (real, age);
+        }
+    }
+
+    internal static bool IsSafeJunkFolder(string path, string real, bool yours, string? profile) => yours
+        ? profile != null && real.StartsWith(profile + "\\", StringComparison.OrdinalIgnoreCase)
+          && (Path.GetFileName(real).Equals("Temp", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(real).Equals("CrashDumps", StringComparison.OrdinalIgnoreCase))
+        : real.Equals(path.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+
+    private static IEnumerable<(string Path, TimeSpan MinAge, bool Yours)> JunkFolders()
     {
         var win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var progData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
         var day = TimeSpan.FromDays(1);
-        yield return (Path.GetTempPath(), day);                                    // your temp folder (files older than a day)
-        yield return (Path.Combine(win, "Temp"), day);                             // Windows temp
-        yield return (Path.Combine(local, "CrashDumps"), TimeSpan.Zero);           // app crash dumps
-        yield return (Path.Combine(win, "Minidump"), TimeSpan.Zero);               // blue-screen dumps
-        yield return (Path.Combine(progData, @"Microsoft\Windows\WER\ReportArchive"), TimeSpan.Zero); // old error reports
-        yield return (Path.Combine(progData, @"Microsoft\Windows\WER\ReportQueue"), TimeSpan.Zero);
-        yield return (Path.Combine(win, @"ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache"), TimeSpan.Zero);
-        yield return (Path.Combine(win, @"SoftwareDistribution\DeliveryOptimization"), TimeSpan.Zero);
+        yield return (Path.GetTempPath(), day, true);                                    // your temp folder (files older than a day)
+        yield return (Path.Combine(win, "Temp"), day, false);                             // Windows temp
+        yield return (Path.Combine(local, "CrashDumps"), TimeSpan.Zero, true);           // app crash dumps
+        yield return (Path.Combine(win, "Minidump"), TimeSpan.Zero, false);               // blue-screen dumps
+        yield return (Path.Combine(progData, @"Microsoft\Windows\WER\ReportArchive"), TimeSpan.Zero, false); // old error reports
+        yield return (Path.Combine(progData, @"Microsoft\Windows\WER\ReportQueue"), TimeSpan.Zero, false);
+        yield return (Path.Combine(win, @"ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache"), TimeSpan.Zero, false);
+        yield return (Path.Combine(win, @"SoftwareDistribution\DeliveryOptimization"), TimeSpan.Zero, false);
     }
 
     private static long FolderSize(string dir, TimeSpan minAge)
@@ -512,9 +534,7 @@ public static class TuneUpService
                 {
                     if (f.LastWriteTime > cutoff) continue;
                     long len = f.Length;
-                    if (f.IsReadOnly) f.IsReadOnly = false;
-                    f.Delete();
-                    freed += len;
+                    if (Safe.DeleteExactly(f.FullName)) freed += len; // false: in use, or not really there
                 }
                 catch { /* in use: leave it */ }
             }
@@ -522,7 +542,7 @@ public static class TuneUpService
             try
             {
                 foreach (var d in new DirectoryInfo(dir).EnumerateDirectories("*", opts).OrderByDescending(d => d.FullName.Length).ToList())
-                    try { if (!d.EnumerateFileSystemInfos().Any()) d.Delete(); } catch { }
+                    try { if (!d.EnumerateFileSystemInfos().Any()) Safe.DeleteExactly(d.FullName); } catch { }
             }
             catch { }
         }
@@ -577,25 +597,14 @@ public static class TuneUpService
         catch { return null; }
     }
 
-    internal static (int Code, string Output) Run(string exe, string args, int timeoutSeconds)
-    {
-        var psi = new ProcessStartInfo(exe, args)
-        {
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true,
-        };
-        using var p = Process.Start(psi)!;
-        var outTask = p.StandardOutput.ReadToEndAsync();
-        var errTask = p.StandardError.ReadToEndAsync();
-        if (!p.WaitForExit(timeoutSeconds * 1000)) { try { p.Kill(true); } catch { } return (-1, "timed out"); }
-        return (p.ExitCode, outTask.Result + errTask.Result);
-    }
+    internal static (int Code, string Output) Run(string exe, string args, int timeoutSeconds) => Safe.Run(exe, args, timeoutSeconds);
 
     // =====================================================================
     //  Startup apps (the same on/off switches Task Manager's Startup tab uses)
     // =====================================================================
 
     private const string ApprovedRoot = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\";
+    private static readonly string[] StartupLists = { "Run", "Run32", "StartupFolder" };
 
     public static List<StartupApp> StartupApps()
     {

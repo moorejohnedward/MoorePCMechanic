@@ -70,7 +70,7 @@ public partial class App : Application
                 var r = MessageBox.Show("Your security pause has ended: Memory integrity and the vulnerable driver blocklist are back on.\n\nRestart now to finish? (Save your work first.)",
                     "Moore PC Mechanic", MessageBoxButton.YesNo, MessageBoxImage.Information);
                 if (r == MessageBoxResult.Yes)
-                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("shutdown.exe", "/r /t 5") { CreateNoWindow = true, UseShellExecute = false }); } catch { }
+                    Safe.RestartPc();
             }
             Shutdown();
             return;
@@ -78,6 +78,7 @@ public partial class App : Application
 
         if (e.Args.Contains("--updated")) UpdateService.CloseOtherCopies(); // older copies still running would keep the old .exe locked
         UpdateService.CleanupAfterUpdate(); // remove the previous version left behind by an update
+        Task.Run(ProtectedCopy.UpgradeScheduledTasks); // admin only: point admin tasks at the protected copy and keep it current
         base.OnStartup(e);
         var main = new MoorePCMechanic.MainWindow();
         MainWindow = main;

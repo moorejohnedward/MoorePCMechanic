@@ -129,7 +129,8 @@ public static class UpdateService
                 shaUrl = a.GetProperty("browser_download_url").GetString();
             }
         }
-        if (exeUrl is null) return null;
+        if (exeUrl is null || shaUrl is null) return null; // no fingerprint: never offer an update that can't be checked
+        if (!IsOurs(exeUrl) || !IsOurs(shaUrl)) return null;
 
         return new UpdateInfo(
             latest, tag,
@@ -137,6 +138,11 @@ public static class UpdateService
             exeUrl, size, shaUrl,
             root.TryGetProperty("html_url", out var h) ? h.GetString() ?? "" : "");
     }
+
+    /// <summary>Only files from this project's own GitHub releases.</summary>
+    internal static bool IsOurs(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps && u.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+        && u.AbsolutePath.StartsWith($"/{GitHubOwner}/{GitHubRepo}/releases/download/", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Downloads, verifies and installs the update, then relaunches the app.</summary>
     public static async Task DownloadAndInstallAsync(UpdateInfo info, IProgress<double>? progress, CancellationToken ct = default)
@@ -170,18 +176,18 @@ public static class UpdateService
             File.Delete(newFile);
             throw new InvalidDataException("The download was incomplete. Please try again.");
         }
+        // Fail closed: no fingerprint, an unreadable one, or a mismatch all stop the install.
+        string expected = "";
         if (info.Sha256Url is not null)
+            expected = (await Http.GetStringAsync(info.Sha256Url, ct).ConfigureAwait(false))
+                .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim().ToLowerInvariant() ?? "";
+        string actual;
+        await using (var fs = File.OpenRead(newFile))
+            actual = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct).ConfigureAwait(false)).ToLowerInvariant();
+        if (expected.Length != 64 || expected != actual)
         {
-            var expected = (await Http.GetStringAsync(info.Sha256Url, ct).ConfigureAwait(false))
-                .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim().ToLowerInvariant();
-            string actual;
-            await using (var fs = File.OpenRead(newFile))
-                actual = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct).ConfigureAwait(false)).ToLowerInvariant();
-            if (!string.IsNullOrEmpty(expected) && expected != actual)
-            {
-                File.Delete(newFile);
-                throw new InvalidDataException("The download didn't pass its safety check, so it wasn't installed.");
-            }
+            File.Delete(newFile);
+            throw new InvalidDataException("The download didn't pass its safety check, so it wasn't installed.");
         }
 
         // 3) Swap: rename running exe out of the way, move new one in.

@@ -131,6 +131,6 @@ public partial class MainWindow
     {
         var r = MessageBox.Show(this, why + "\n\nRestart now? Save your work in other programs first.", "Restart needed", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (r == MessageBoxResult.Yes)
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("shutdown.exe", "/r /t 5") { CreateNoWindow = true, UseShellExecute = false }); } catch { }
+            Safe.RestartPc();
     }
 }

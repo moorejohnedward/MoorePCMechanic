@@ -463,24 +463,20 @@ public static class DriverService
              .Replace("  ", " ").Trim().ToLowerInvariant();
     }
 
-    /// <summary>Downloads the NVIDIA driver, checks it's genuinely signed by NVIDIA, and returns the file path.</summary>
-    public static async Task<string> DownloadNvidiaAsync(NvidiaStatus st, IProgress<double> progress, CancellationToken ct = default)
+    /// <summary>Downloads the NVIDIA driver and checks it's genuinely signed by NVIDIA. Dispose the result when done with it.</summary>
+    public static Task<Safe.Installer> DownloadNvidiaAsync(NvidiaStatus st, IProgress<double> progress, CancellationToken ct = default)
     {
         if (st.DownloadUrl is null) throw new InvalidOperationException("No download link.");
         var uri = new Uri(st.DownloadUrl);
-        if (!uri.Host.EndsWith(".nvidia.com", StringComparison.OrdinalIgnoreCase))
+        if (uri.Scheme != Uri.UriSchemeHttps || !uri.Host.EndsWith(".nvidia.com", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The download link isn't on nvidia.com, so it wasn't used.");
 
-        var dir = Path.Combine(Path.GetTempPath(), "MoorePCMechanic", "nvidia");
-        Directory.CreateDirectory(dir);
-        var file = Path.Combine(dir, Path.GetFileName(uri.LocalPath));
-
-        using (var resp = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct))
+        return Safe.DownloadInstallerAsync(Path.GetFileName(uri.LocalPath), "NVIDIA Corporation", async dst =>
         {
+            using var resp = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct);
             resp.EnsureSuccessStatusCode();
             long total = resp.Content.Headers.ContentLength ?? st.DownloadSize;
             await using var src = await resp.Content.ReadAsStreamAsync(ct);
-            await using var dst = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, true);
             var buf = new byte[1 << 20];
             long read = 0;
             int n;
@@ -490,45 +486,35 @@ public static class DriverService
                 read += n;
                 if (total > 0) progress.Report((double)read / total);
             }
-        }
-
-        var signer = VerifySignature(file);
-        if (signer == null || !signer.Contains("NVIDIA Corporation", StringComparison.OrdinalIgnoreCase))
-        {
-            try { File.Delete(file); } catch { }
-            throw new InvalidDataException("The download isn't validly signed by NVIDIA, so it was deleted and not run.");
-        }
-        return file;
+        });
     }
 
     /// <summary>Runs NVIDIA's installer silently (graphics driver + its audio, no restart). Screens flicker for a moment.</summary>
-    public static async Task<int> RunNvidiaInstallerAsync(string file, bool silent)
-    {
-        var psi = new ProcessStartInfo(file)
-        {
-            UseShellExecute = true,
-            Arguments = silent ? "-s -noreboot -noeula" : "",
-        };
-        if (!AppEnv.IsAdmin()) psi.Verb = "runas";
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("The installer didn't start.");
-        await p.WaitForExitAsync();
-        return p.ExitCode;
-    }
+    public static Task<int> RunNvidiaInstallerAsync(Safe.Installer installer, bool silent) =>
+        installer.RunAsync(silent ? "-s -noreboot -noeula" : "");
 
     // =====================================================================
     //  Authenticode check (is this file really signed, and by whom?)
     // =====================================================================
 
-    /// <summary>Returns the signer's subject (e.g. "CN=NVIDIA Corporation, ...") if the file's signature is valid, else null.</summary>
-    public static string? VerifySignature(string file)
+    /// <summary>
+    /// The names on the file's signature (the certificate's common name and company), or null if it isn't validly signed.
+    /// Compare whole names: "Not NVIDIA Corporation Ltd" also contains "NVIDIA Corporation".
+    /// </summary>
+    public static string[]? SignerOf(string file)
     {
-        if (WinVerifyTrustFile(file) != 0) return null;
+        int result = WinVerifyTrustFile(file, checkRevoked: true);
+        // Couldn't reach the certificate company to ask whether it was cancelled: judge by the signature alone, as Windows does.
+        if ((uint)result is 0x80092012 or 0x80092013 or 0x800B010E) result = WinVerifyTrustFile(file, checkRevoked: false);
+        if (result != 0) return null;
         try
         {
 #pragma warning disable SYSLIB0057
             using var cert = new X509Certificate2(X509Certificate.CreateFromSignedFile(file));
 #pragma warning restore SYSLIB0057
-            return cert.Subject;
+            return cert.SubjectName.EnumerateRelativeDistinguishedNames()
+                .Where(n => !n.HasMultipleElements && n.GetSingleElementType().Value is ("2.5.4.3" or "2.5.4.10")) // CN, O
+                .Select(n => n.GetSingleElementValue() ?? "").Where(v => v.Length > 0).Distinct().ToArray();
         }
         catch { return null; }
     }
@@ -565,7 +551,7 @@ public static class DriverService
 
     private static readonly Guid GenericVerifyV2 = new("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
 
-    private static int WinVerifyTrustFile(string path)
+    private static int WinVerifyTrustFile(string path, bool checkRevoked)
     {
         var fi = new WINTRUST_FILE_INFO { cbStruct = (uint)Marshal.SizeOf<WINTRUST_FILE_INFO>(), pcwszFilePath = path };
         IntPtr pFile = Marshal.AllocHGlobal(Marshal.SizeOf<WINTRUST_FILE_INFO>());
@@ -576,11 +562,11 @@ public static class DriverService
             {
                 cbStruct = (uint)Marshal.SizeOf<WINTRUST_DATA>(),
                 dwUIChoice = 2,          // WTD_UI_NONE
-                fdwRevocationChecks = 0, // WTD_REVOKE_NONE
+                fdwRevocationChecks = checkRevoked ? 1u : 0u, // WTD_REVOKE_WHOLECHAIN / NONE
                 dwUnionChoice = 1,       // WTD_CHOICE_FILE
                 pFile = pFile,
                 dwStateAction = 1,       // WTD_STATEACTION_VERIFY
-                dwProvFlags = 0x1000,    // WTD_CACHE_ONLY_URL_RETRIEVAL
+                dwProvFlags = checkRevoked ? 0x80u : 0x1000u, // everything but the root certificate / WTD_CACHE_ONLY_URL_RETRIEVAL
             };
             int result = WinVerifyTrust(IntPtr.Zero, GenericVerifyV2, ref data);
             data.dwStateAction = 2;      // WTD_STATEACTION_CLOSE

@@ -403,6 +403,8 @@ public static class PrinterService
 
     private static (bool Ok, string Message) SwitchToAddress(string printer, string address)
     {
+        // Printers on the network tell Windows their own address, so don't take just anything for one.
+        if (!System.Net.IPAddress.TryParse(address, out var ip) || System.Net.IPAddress.IsLoopback(ip)) return (false, "that isn't a network address");
         var port = "IP_" + address;
         var (code, output) = Ps(
             $"if (-not (Get-PrinterPort -Name {Q(port)} -ErrorAction SilentlyContinue)) {{ Add-PrinterPort -Name {Q(port)} -PrinterHostAddress {Q(address)} }}; " +
@@ -549,7 +551,7 @@ public static class PrinterService
             Run("schtasks.exe", $"/Delete /TN \"{GuardTaskName}\" /F", 30);
             return "Printer guard turned off.";
         }
-        var exe = UpdateService.CurrentExePath;
+        var exe = ProtectedCopy.Refresh(); // admin task: run the copy only admins can change (see ProtectedCopy.cs)
         var user = System.Security.Principal.WindowsIdentity.GetCurrent().Name;
         var xml = $@"<?xml version=""1.0"" encoding=""UTF-16""?>
 <Task version=""1.4"" xmlns=""http://schemas.microsoft.com/windows/2004/02/mit/task"">
@@ -589,10 +591,7 @@ public static class PrinterService
     <Exec><Command>{System.Security.SecurityElement.Escape(exe)}</Command><Arguments>--fix-printers</Arguments></Exec>
   </Actions>
 </Task>";
-        var file = Path.Combine(Path.GetTempPath(), "MoorePCMechanic-printer-guard.xml");
-        File.WriteAllText(file, xml, Encoding.Unicode);
-        var (code, output) = Run("schtasks.exe", $"/Create /TN \"{GuardTaskName}\" /XML \"{file}\" /F", 30);
-        try { File.Delete(file); } catch { }
+        var (code, output) = Safe.CreateTask(GuardTaskName, xml);
         if (code != 0) throw new InvalidOperationException(output.Trim());
         return "Printer guard is on: every 5 minutes (and a minute after you sign in) it checks the printers and fixes them on its own.";
     }
@@ -613,12 +612,12 @@ public static class PrinterService
         catch { return null; }
     }
 
-    public static void OpenQueue(string printer) => StartPrintUi($"/o /n \"{printer}\"");
-    public static void OpenSettings(string printer) => StartPrintUi($"/p /n \"{printer}\"");
+    public static void OpenQueue(string printer) { if (!printer.Contains('"')) StartPrintUi($"/o /n \"{printer}\""); }
+    public static void OpenSettings(string printer) { if (!printer.Contains('"')) StartPrintUi($"/p /n \"{printer}\""); }
 
     private static void StartPrintUi(string args)
     {
-        try { Process.Start(new ProcessStartInfo("rundll32.exe", "printui.dll,PrintUIEntry " + args) { UseShellExecute = false, CreateNoWindow = true }); } catch { }
+        try { Process.Start(new ProcessStartInfo(Safe.SystemExe("rundll32.exe"), "printui.dll,PrintUIEntry " + args) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Environment.SystemDirectory })?.Dispose(); } catch { }
     }
 
     private static (int Code, string Output) Run(string exe, string args, int timeoutSeconds) =>
@@ -627,11 +626,10 @@ public static class PrinterService
     /// <summary>Runs a PowerShell command (PrintManagement module) with no window.</summary>
     private static (int Code, string Output) Ps(string script)
     {
-        var enc = Convert.ToBase64String(Encoding.Unicode.GetBytes("$ErrorActionPreference = 'Stop'; " + script));
-        return Run("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + enc, 90);
+        return Safe.PowerShell(script, 90);
     }
 
-    private static string Q(string s) => "'" + s.Replace("'", "''") + "'";
+    private static string Q(string s) => Safe.PsQuote(s);
     private static string Short(string s) => s.Length <= 48 ? s : s[..45] + "…";
     private static string FirstLine(string s) => s.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? "unknown error";
 

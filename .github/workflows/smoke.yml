@@ -1,26 +1,26 @@
+# Smoke test: runs the driver and benchmark code on a real Windows machine (GitHub's server)
+# and prints the results. Started by hand from the Actions tab or by Claude.
 name: Smoke test
+
 on:
   workflow_dispatch:
   push:
     branches: [ 'v*-dev' ]
+
 permissions:
-  contents: read
+  contents: read   # this job only reads the code; only the Release job can change the repo
+
 jobs:
-  ui:
+  smoke:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '8.0.x'
       - name: Publish like the release
-        run: echo skip
-      - name: Click through the tab
+        run: dotnet publish MoorePCMechanic/MoorePCMechanic.csproj -p:PublishProfile=FolderProfile -p:PublishDir=${{ github.workspace }}/out/
+      - name: Try to break into the real app
         shell: powershell
-        run: .\.scratch\probe.ps1
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: shots
-          path: shots
+        run: .\.scratch\ui2.ps1

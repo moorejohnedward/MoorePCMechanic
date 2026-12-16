@@ -210,3 +210,21 @@ All three were fixed. The NVIDIA lookup returned the current driver (621.14) for
 - **Staying up:** a task starts the helper at sign-in and again every 5 minutes. A named mutex makes extra copies quit, so the same task is both the starter and the watchdog, including after the app updates itself and closes the old copy.
 
 **Concepts:** Win32 `SystemParametersInfo`, idle timers, terminal-services session state (locked or not), power plans and their GUIDs, pure functions for time logic, overlay networks (WireGuard/Tailscale) and the CGNAT address range, HTTP by hand (request line, status codes, POST/redirect/GET), defense in depth, least privilege, watchdogs and single-instance mutexes.
+
+
+---
+
+## 2026-11-29 and 12-15: v0.10.1, security fixes (security review)
+
+**Why:** security review of all of John's apps, held to the same standard as kht-checkin.
+
+**Found and fixed**
+- **Admin tasks ran a file the user could change.** The weekly tune-up and security-pause resume tasks run with `HighestAvailable` (admin) but started `UpdateService.CurrentExePath`, the downloaded .exe in a user-writable folder. Malware running as John (no admin) could replace that file and be started with admin rights by Task Scheduler: a privilege escalation (CWE-732, weak permissions on a file run by a privileged task). New `Services/ProtectedCopy.cs` copies the .exe into `C:\Program Files\Moore PC Mechanic` (inherits Program Files permissions: Users can read and run, only Administrators and SYSTEM can write) and both tasks point there. On every admin start the app re-creates existing tasks and refreshes the copy (`ProtectedCopy.UpgradeScheduledTasks`), which moves tasks made by older versions and keeps the copy current after updates. If a task is running the old copy during a refresh, the old copy is kept and refreshed next time.
+- **The updater failed open.** It checked the SHA-256 fingerprint only if the release had one, and skipped the check when the fingerprint was empty. Now `CheckAsync` doesn't offer a release without `MoorePCMechanic.exe.sha256`, and the install requires a full 64-character fingerprint that matches.
+- Added `CLAUDE.md` (security rules for AI-assisted work on this repo) and `.claude/settings.json` (blocks reading key files, force pushes, `--no-verify` and `sudo`).
+
+**To test on SHOP-DESK:** open the app, Restart as admin, then check Task Scheduler: Moore PC Mechanic folder > "Automatic tune-up" > Actions should show `C:\Program Files\Moore PC Mechanic\MoorePCMechanic.exe --tuneup`. Right-click > Run, and a new line should appear in Documents\Moore PC Mechanic\tuneup-history.txt.
+
+**Concepts:** privilege escalation through writable task binaries, Windows file permissions (ACL inheritance under Program Files), fail open vs. fail closed. A fingerprint next to the download proves the file arrived intact, not who built it; proving that needs a signature from a key kept off GitHub (see the security plan).
+
+**Dec 15, bringing it up to date:** this work waited in a pull request as v0.7.1 while v0.8 to v0.10 went out, so it no longer merged cleanly. Reading it against the newer code turned up more than text conflicts: the Printer guard (v0.8) and the Lights schedule (v0.9) were written after the review and had the same weakness. Both now start the protected copy and are moved over on an admin start like the others. The screensaver tasks run without admin rights, so they don't need it. Also fixed: replacing a copy that's running fails with "access denied" rather than a sharing error, which the first version didn't catch. The smoke test now reads every task the app makes and fails if one with admin rights points anywhere but the protected copy. **Lesson:** a security fix that sits unmerged doesn't protect anything, and new code keeps repeating the old pattern until a test forbids it.

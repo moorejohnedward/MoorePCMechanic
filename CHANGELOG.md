@@ -1,5 +1,10 @@
 # Changelog - Moore PC Mechanic
 
+## v0.10.1 - Dec 15, 2026 (Security fixes)
+- **Everything the app runs on its own with admin rights now runs a protected copy of the app** in C:\Program Files\Moore PC Mechanic, where only administrators can change files: the weekly tune-up, the security-pause resume, the Printer guard and the Lights schedule. Before, those Windows tasks started the .exe in your own folder, so any program running as you could have swapped that file and gotten admin rights the next time one ran.
+- **One thing to do:** open the app once with **Restart as admin**. That moves your existing tasks over. The protected copy is brought up to date each time the app runs as admin, so do it after updates too.
+- **Updates must pass their safety check.** The updater now refuses any release that has no SHA-256 fingerprint, or whose fingerprint is empty, unreadable or doesn't match. Before, a release missing its fingerprint file would have installed unchecked.
+
 ## v0.10.0 - Dec 15, 2026 (Screensaver)
 - **New Screensaver tab.**
   - **Times:** set when the screensaver comes on and goes off every day (for example on at 1900, off at 0700), how many minutes without use before it starts, and which screensaver to show. It never covers the screen while someone is using the PC, in person or through remote desktop.
