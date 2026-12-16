@@ -1,5 +1,16 @@
 # Changelog - Moore PC Mechanic
 
+## v0.10.0 - Dec 15, 2026 (Screensaver)
+- **New Screensaver tab.**
+  - **Times:** set when the screensaver comes on and goes off every day (for example on at 1900, off at 0700), how many minutes without use before it starts, and which screensaver to show. It never covers the screen while someone is using the PC, in person or through remote desktop.
+  - **Turn on now / Turn off:** starts or ends it right away. Your choice holds until the next scheduled time.
+  - **Remoting in:** one box keeps the PC awake while it's plugged in, because sleep is what cuts off remote desktop. Untick it and your old sleep time comes back. Another box sets whether Windows asks for a password when the screensaver ends.
+- **On and off from your phone:** tick **Phone page on**, scan the code, and your phone or home PC gets a page with an on button and an off button.
+  - It only works through your own Tailscale. It isn't open to the shop Wi-Fi or the internet, and the link has a private key in it. **New link** stops every old link.
+  - It can only turn the screensaver on and off. It can't unlock the PC.
+  - It starts by itself when you sign in, and comes back within 5 minutes if it ever stops.
+- Settings are kept in Documents\Moore PC Mechanic\screensaver.json, and everything that happened in screensaver-history.txt (shown on the tab).
+
 ## v0.9.0 - Dec 6, 2026 (Lights)
 - **New Lights tab** for RGB lighting through the free OpenRGB app, which runs the motherboard's light headers (case fans), Razer, Logitech, Corsair and more from one place.
   - **Look:** pick an effect (Solid color, Breathing, Color cycle, Rainbow wave, Flashing, Starlight or Off), a color (swatches or any 6-digit hex code), speed and brightness, then **Apply look**. **Lights off** turns everything off.

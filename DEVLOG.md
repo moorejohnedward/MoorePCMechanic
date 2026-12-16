@@ -191,3 +191,22 @@ All three were fixed. The NVIDIA lookup returned the current driver (621.14) for
 - **No double schedules:** saving finds and deletes any other scheduled task whose action runs OpenRGB.exe (the hand-made PowerShell "RGB Schedule"), by reading `schtasks /Query /FO CSV /V`.
 
 **Concepts:** addressable RGB (5 V, data, ground; WS2812-style LED chains), ARGB headers vs 12 V RGB headers, vendor lock-in vs open protocols, client/server control of hardware (one process owns the device, others talk to it), command-line automation of a GUI app, Task Scheduler event triggers, idempotent scheduled jobs, time windows that wrap past midnight, debugging by isolating one variable at a time.
+
+
+---
+
+## 2026-12-15: v0.10, Screensaver (times, remote desktop, phone switch)
+
+**Goal:** set on and off times for the screensaver, still be able to remote in, and turn the screensaver on and off from somewhere else.
+
+**Design decisions** (`Services/ScreensaverService.cs`, `Services/ScreensaverService.Remote.cs`, `MainWindow.Screensaver.cs`)
+- **The schedule flips a switch instead of starting the screensaver.** Windows' own idle timer decides when it shows. If the app started it at 1900 on the dot, it would cover the screen in the middle of a call or a remote session. Mouse and keyboard from remote desktop reset the same idle timer, so a remote user counts as someone at the PC.
+- **Sleep, not the screensaver, is what blocks remoting in.** The tab reads the plugged-in sleep and hibernate times from the power plan (`PowerReadACValueIndex`) and can set them to never. The old values are saved with the plan's ID, so unticking puts back exactly what was there.
+- **Manual choice vs schedule:** a hand-made on or off is stored with its time and wins until the next scheduled time. `Wanted()` is a pure function of (settings, override, now), so the midnight cases are covered by tests instead of by waiting up.
+- **Starting it:** the same message Windows uses (`WM_SYSCOMMAND` / `SC_SCREENSAVE`), so Windows still locks afterwards when the password box is ticked. **Stopping it:** closing the `.scr` program. With the password on, Windows shows the lock screen next. The app never tries to get past it.
+- **Found by rehearsing it on a real Windows machine:** the first version's phone **Turn off** failed exactly when it was needed, with "operation in progress". A measuring script showed why: `SystemParametersInfo` refuses screensaver changes while one is showing, *and keeps refusing after it has closed* until Windows sees mouse or keyboard input, which never comes when the button is pressed on a phone. Now the app closes the screensaver, nudges the mouse one pixel and back with `SendInput`, then changes the setting. Windows ignores that nudge at the lock screen, so there the change is written down and made at unlock (a `SessionUnlock` trigger on the schedule task, or the phone page's helper). **Lesson:** compiling and unit tests didn't show this; pressing the real button did. And measure before fixing: my first fix (close it first, then retry for 3 seconds) was a guess and failed the same way.
+- **Phone page:** a small `TcpListener` web server with no scripts and two POST buttons. Layers: it listens only on the Tailscale address (100.64.0.0/10, on an adapter named Tailscale), the firewall rule only allows that range, and the link holds a 24-character random key compared in constant time. Opening a link never changes anything; only the buttons do (GET vs POST), and the answer redirects so a refresh doesn't press the button again.
+- **Least privilege:** both Windows tasks run without admin rights. Admin is only needed once, to add the firewall rule.
+- **Staying up:** a task starts the helper at sign-in and again every 5 minutes. A named mutex makes extra copies quit, so the same task is both the starter and the watchdog, including after the app updates itself and closes the old copy.
+
+**Concepts:** Win32 `SystemParametersInfo`, idle timers, terminal-services session state (locked or not), power plans and their GUIDs, pure functions for time logic, overlay networks (WireGuard/Tailscale) and the CGNAT address range, HTTP by hand (request line, status codes, POST/redirect/GET), defense in depth, least privilege, watchdogs and single-instance mutexes.
