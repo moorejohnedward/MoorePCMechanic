@@ -15,10 +15,10 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - name: Publish like the release
-        run: echo skip
+        run: dotnet publish MoorePCMechanic/MoorePCMechanic.csproj -p:PublishProfile=FolderProfile -p:PublishDir=${{ github.workspace }}/out/
       - name: Click through the tab
         shell: powershell
-        run: .\.scratch\probe.ps1
+        run: .\.scratch\ui.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
