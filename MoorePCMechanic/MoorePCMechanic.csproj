@@ -50,6 +50,8 @@
   <Target Name="LeaveNativePartsOutOfPublish" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'@(NativePart)' != ''">
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(NativePart)"/>
+      <!-- Linux and Mac helpers that come along with the sensor library; Windows never loads them. -->
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(Filename)').EndsWith('MonoPosixHelper'))"/>
     </ItemGroup>
   </Target>
 
