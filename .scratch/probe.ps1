@@ -26,6 +26,7 @@ Set-ItemProperty 'HKCU:\Control Panel\Desktop' SCRNSAVE.EXE "$env:windir\system3
 "active set: " + [P]::Set(0x11,1,[IntPtr]::Zero,1); "secure off: " + [P]::Set(0x77,0,[IntPtr]::Zero,1)
 W 'idle' 2
 function Start-Sv { [P]::PostMessageW([P]::GetDesktopWindow(),0x112,[IntPtr]0xF140,[IntPtr]::Zero) | Out-Null; Start-Sleep 3 }
-"=== A: start, close gently"; Start-Sv; W 'showing' 2; "gentle: " + [P]::CloseGently(); W 'after gentle' 12
-"=== B: start, kill"; Start-Sv; W 'showing' 2; Get-Process | ? { $_.ProcessName -like '*.scr' } | Stop-Process -Force; W 'after kill' 12
+"secure on: " + [P]::Set(0x77,1,[IntPtr]::Zero,1)
+"grace: $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon').ScreenSaverGracePeriod)"
+"=== C: password on, 20 seconds, then kill"; Start-Sv; W 'showing' 18; Get-Process | ? { $_.ProcessName -like '*.scr' } | Stop-Process -Force; W 'after kill' 10
 exit 0
