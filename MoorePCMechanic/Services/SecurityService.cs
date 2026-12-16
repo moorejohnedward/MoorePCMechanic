@@ -308,9 +308,16 @@ public static partial class SecurityService
         return true;
     }
 
+    /// <summary>Re-creates the resume task for a running pause so it points at the protected copy. Used by <see cref="ProtectedCopy.UpgradeScheduledTasks"/>.</summary>
+    public static void RefreshResumeTask()
+    {
+        var s = GetPause();
+        if (s != null) CreateResumeTask(s.Expires);
+    }
+
     private static void CreateResumeTask(DateTime expires)
     {
-        var exe = UpdateService.CurrentExePath;
+        var exe = ProtectedCopy.Refresh(); // admin task: run the copy only admins can change (see ProtectedCopy.cs)
         var user = System.Security.Principal.WindowsIdentity.GetCurrent().Name;
         var xml = $@"<?xml version=""1.0"" encoding=""UTF-16""?>
 <Task version=""1.4"" xmlns=""http://schemas.microsoft.com/windows/2004/02/mit/task"">

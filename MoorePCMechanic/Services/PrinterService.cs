@@ -549,7 +549,7 @@ public static class PrinterService
             Run("schtasks.exe", $"/Delete /TN \"{GuardTaskName}\" /F", 30);
             return "Printer guard turned off.";
         }
-        var exe = UpdateService.CurrentExePath;
+        var exe = ProtectedCopy.Refresh(); // admin task: run the copy only admins can change (see ProtectedCopy.cs)
         var user = System.Security.Principal.WindowsIdentity.GetCurrent().Name;
         var xml = $@"<?xml version=""1.0"" encoding=""UTF-16""?>
 <Task version=""1.4"" xmlns=""http://schemas.microsoft.com/windows/2004/02/mit/task"">

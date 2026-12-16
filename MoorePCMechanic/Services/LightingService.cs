@@ -388,7 +388,22 @@ public static class LightingService
             return "Schedule saved and turned off." + Replaced(replaced);
         }
 
-        var exe = UpdateService.CurrentExePath;
+        var summary = CreateTask(config);
+        WriteHistory("Schedule saved: " + summary);
+        return $"Schedule is on: {summary}." + Replaced(replaced);
+    }
+
+    /// <summary>Re-creates an existing schedule task so it points at the protected copy. Used by <see cref="ProtectedCopy.UpgradeScheduledTasks"/>.</summary>
+    public static void RefreshTask()
+    {
+        var c = LoadConfig();
+        if (c.Enabled && c.Slots.Count > 0 && ScheduleTaskExists()) CreateTask(c);
+    }
+
+    /// <summary>Creates the task and returns the schedule in words. Needs admin.</summary>
+    private static string CreateTask(LightsConfig config)
+    {
+        var exe = ProtectedCopy.Refresh(); // admin task: run the copy only admins can change (see ProtectedCopy.cs)
         var user = System.Security.Principal.WindowsIdentity.GetCurrent().Name;
         string Esc(string s) => System.Security.SecurityElement.Escape(s) ?? "";
         var triggers = new StringBuilder();
@@ -443,8 +458,7 @@ public static class LightingService
         var (code, output) = Run("schtasks.exe", $"/Create /TN \"{TaskName}\" /XML \"{file}\" /F", 30);
         try { File.Delete(file); } catch { }
         if (code != 0) throw new InvalidOperationException(output.Trim());
-        WriteHistory("Schedule saved: " + summary);
-        return $"Schedule is on: {summary}." + Replaced(replaced);
+        return summary;
     }
 
     /// <summary>Names of scheduled tasks made outside the app (PowerShell) whose action runs OpenRGB, like "RGB Schedule".</summary>

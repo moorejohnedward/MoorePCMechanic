@@ -221,6 +221,70 @@ Step("Lights: settings file and schedule task", () =>
     }
     finally { LightingService.SaveConfig(saved); }
 });
+Step("Admin tasks only start the protected copy", () =>
+{
+    string TaskXml(string name) => TuneUpService.Run("schtasks.exe", $"/Query /TN \"{name}\" /XML", 30).Output;
+    string[] TaskNames() => TuneUpService.Run("schtasks.exe", "/Query /FO CSV /NH", 60).Output.Split('\n')
+        .Where(l => l.StartsWith("\"\\Moore PC Mechanic\\")).Select(l => l.Split('"')[1].TrimStart('\\')).Distinct().ToArray();
+    void CheckAll(int atLeast)
+    {
+        int admin = 0;
+        foreach (var name in TaskNames())
+        {
+            var xml = TaskXml(name);
+            bool high = xml.Contains("HighestAvailable"), safe = xml.Contains($"<Command>{ProtectedCopy.ExePath}</Command>");
+            Console.WriteLine($"      {name}: admin={high} protected copy={safe}");
+            if (high) admin++;
+            if (high && !safe) throw new Exception(name + " runs with admin rights from a file a normal program could change");
+        }
+        if (admin < atLeast) throw new Exception($"only {admin} admin tasks found");
+    }
+    var lights = LightingService.LoadConfig();
+    var saver = ScreensaverService.LoadConfig();
+    try
+    {
+        TuneUpService.SetSchedule(true, DayOfWeek.Sunday, 3);
+        PrinterService.SetGuard(true);
+        var l = LightsConfig.Default(); l.Enabled = true;
+        LightingService.SetSchedule(l);
+        ScreensaverService.SaveSchedule(new ScreensaverConfig { Enabled = true }, keepAwake: false);
+        CheckAll(3);
+
+        // Tasks made by older versions pointed at the downloaded .exe. An admin start has to move them.
+        foreach (var name in TaskNames().Where(n => TaskXml(n).Contains("HighestAvailable")))
+        {
+            var f = Path.Combine(Path.GetTempPath(), "old-task.xml");
+            File.WriteAllText(f, TaskXml(name).Replace(ProtectedCopy.ExePath, UpdateService.CurrentExePath), System.Text.Encoding.Unicode);
+            var (code, output) = TuneUpService.Run("schtasks.exe", $"/Create /TN \"{name}\" /XML \"{f}\" /F", 30);
+            File.Delete(f);
+            if (code != 0 || TaskXml(name).Contains(ProtectedCopy.ExePath)) throw new Exception("couldn't set up the old-style task: " + output);
+        }
+        ProtectedCopy.UpgradeScheduledTasks();
+        Console.WriteLine("      after an admin start:");
+        CheckAll(3);
+
+        // Normal users may run the copy but not change it.
+        var acl = TuneUpService.Run("icacls.exe", $"\"{ProtectedCopy.ExePath}\"", 30).Output;
+        Console.WriteLine("      " + acl.Trim().Replace("\r", "").Replace("\n", "\n      "));
+        if (System.Text.RegularExpressions.Regex.IsMatch(acl, @"\\Users:\S*\((F|M|W)") || !acl.Contains(@"\Users:")) throw new Exception("normal users can change the protected copy");
+
+        // An out-of-date copy that's in use can't be replaced right then; that must not break anything, and the next time fixes it.
+        File.AppendAllText(ProtectedCopy.ExePath, "old");
+        long old = new FileInfo(ProtectedCopy.ExePath).Length;
+        using (File.Open(ProtectedCopy.ExePath, FileMode.Open, FileAccess.Read, FileShare.Read)) PrinterService.SetGuard(true);
+        if (new FileInfo(ProtectedCopy.ExePath).Length != old) throw new Exception("the copy in use was replaced?");
+        ProtectedCopy.Refresh();
+        if (new FileInfo(ProtectedCopy.ExePath).Length != new FileInfo(UpdateService.CurrentExePath).Length) throw new Exception("the old copy wasn't refreshed");
+    }
+    finally
+    {
+        TuneUpService.SetSchedule(false, DayOfWeek.Sunday, 3);
+        PrinterService.SetGuard(false);
+        lights.Enabled = false; LightingService.SetSchedule(lights);
+        saver.Enabled = false; ScreensaverService.SaveSchedule(saver, false);
+    }
+    if (TaskNames().Length != 0) throw new Exception("tasks left behind: " + string.Join(", ", TaskNames()));
+});
 Step("Screensaver: on and off times, and a hand-made on/off in between", () =>
 {
     int M(string t) => LightingService.ParseHhmm(t);
