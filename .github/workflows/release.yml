@@ -54,6 +54,13 @@ jobs:
           -p:PublishProfile=FolderProfile
           -p:PublishDir=${{ github.workspace }}/out/
 
+      - name: The .exe has to be complete by itself
+        if: steps.ver.outputs.skip == 'false'
+        shell: pwsh
+        run: |
+          $extra = Get-ChildItem out | Where-Object Name -ne 'MoorePCMechanic.exe'
+          if ($extra) { throw "Files that aren't inside the .exe and would be missing from the release: $($extra.Name -join ', ')" }
+
       - name: Fingerprint (SHA-256) for the updater's safety check
         if: steps.ver.outputs.skip == 'false'
         shell: pwsh

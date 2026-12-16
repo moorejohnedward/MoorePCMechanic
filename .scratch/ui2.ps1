@@ -19,7 +19,7 @@ $A=[Windows.Automation.AutomationElement]; $T=[Windows.Automation.TreeScope]
 $win=$A::RootElement.FindFirst($T::Children,(New-Object Windows.Automation.PropertyCondition($A::NameProperty,'Moore PC Mechanic')))
 function El($id){ $win.FindFirst($T::Descendants,(New-Object Windows.Automation.PropertyCondition($A::AutomationIdProperty,$id))) }
 $tabs=(El 'Tabs').FindAll($T::Children,(New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::TabItem)))
-foreach($t in $tabs){ $t.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep 2; "tab ok: $($t.Current.Name)" }
+foreach($tb in $tabs){ $tb.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep 2; "tab ok: $($tb.Current.Name)" }
 (El 'SaverTab').GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep 2; Shot 'a-saver'
 (El 'TuneTab').GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep 2; Shot 'b-tune'
 $w=$win.FindAll($T::Children,[Windows.Automation.Condition]::TrueCondition) | ? { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Window' } | % { $_.Current.Name }; "dialogs open: $w"
@@ -32,5 +32,8 @@ if(Test-Path "$d\error-log.txt"){ "ERRORS:"; Get-Content "$d\error-log.txt" }
 "== protected folder"; Get-ChildItem $pf -Recurse | % { $_.FullName }
 icacls "$pf\parts"
 $q=Start-Process "$pf\MoorePCMechanic.exe" '--screensaver-auto' -PassThru; "screensaver run: $($q.WaitForExit(60000)) $($q.ExitCode)"
+"== without admin rights"
+runas /trustlevel:0x20000 "$exe --screensaver-auto"; Start-Sleep 15
+Get-ChildItem "$env:LOCALAPPDATA\Moore PC Mechanic\parts" -Recurse -File -ErrorAction SilentlyContinue | % { $_.FullName }
 Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='Application Error','.NET Runtime'} -MaxEvents 5 -ErrorAction SilentlyContinue | % { $_.Message.Substring(0,[Math]::Min(400,$_.Message.Length)) }
 exit 0

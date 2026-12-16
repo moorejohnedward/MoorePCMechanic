@@ -1,5 +1,17 @@
 # Changelog - Moore PC Mechanic
 
+## v0.10.2 - Dec 15, 2026 (Security review of the whole app)
+The app changes Windows settings with admin rights, so this version makes sure nothing else on the PC can borrow them.
+- **Printer names can't run commands.** A printer name with a curly quote in it could break out of the command the Printer fix runs as admin. Printers on the network choose their own names.
+- **Windows tools are started by full path.** Before, a fake sc.exe or powershell.exe next to the app (in Downloads, for example) would have been run instead of Windows' own.
+- **Nothing is unpacked into the temp folder any more.** The app's five helper files are checked byte by byte and, with admin rights, kept in C:\Program Files\Moore PC Mechanic, where other programs can't swap them.
+- **A security pause always ends.** The record of it moved from a file any program could delete to a protected place. If the record is ever missing, the protections are turned on.
+- **The cleanup can't be tricked** into deleting files outside the temp folders through links or a changed temp folder.
+- **Installers (NVIDIA, PawnIO)** are locked while they're checked and run, kept out of reach when the app has admin rights, and have to be signed by exactly the right company. Cancelled signatures are refused.
+- **The Lights schedule no longer runs with admin rights**; it never needed them. Open the app once with **Restart as admin** to move an existing schedule over.
+- **Links and Settings pages** open with normal rights even when the app runs as admin.
+- The updater only takes files from this project's own releases, and the undo file can only put back what a tune-up changes.
+
 ## v0.10.1 - Dec 15, 2026 (Security fixes)
 - **Everything the app runs on its own with admin rights now runs a protected copy of the app** in C:\Program Files\Moore PC Mechanic, where only administrators can change files: the weekly tune-up, the security-pause resume, the Printer guard and the Lights schedule. Before, those Windows tasks started the .exe in your own folder, so any program running as you could have swapped that file and gotten admin rights the next time one ran.
 - **One thing to do:** open the app once with **Restart as admin**. That moves your existing tasks over. The protected copy is brought up to date each time the app runs as admin, so do it after updates too.
