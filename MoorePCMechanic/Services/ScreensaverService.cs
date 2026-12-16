@@ -246,13 +246,15 @@ public static partial class ScreensaverService
 
     /// <summary>
     /// Allows (or stops allowing) the screensaver to start by itself. Windows refuses any change to these settings while
-    /// a screensaver or the lock screen is in front. Then the change is noted, and made as soon as the PC is unlocked (by
-    /// the schedule task's unlock trigger or the phone page's helper). Returns false in that case.
+    /// a screensaver is showing or the monitors are asleep, and keeps refusing until the mouse or keyboard is used, so the
+    /// mouse is nudged. At the lock screen a nudge does nothing (Windows ignores it there, as it should). Then the change
+    /// is noted, and made as soon as the PC is unlocked, by the schedule task's unlock trigger or the phone page's helper.
+    /// Returns false in that case.
     /// </summary>
     private static bool SetEnabled(bool on, ScreensaverConfig c)
     {
         InvalidOperationException? refused = null;
-        for (int i = 0; i < 10; i++) // right after a screensaver closes, Windows needs a moment to switch back
+        for (int i = 0; i < 12; i++) // right after a screensaver closes, Windows needs a second or two to switch back
         {
             try
             {
@@ -262,11 +264,36 @@ public static partial class ScreensaverService
             }
             catch (InvalidOperationException ex) { refused = ex; }
             if (IsLocked()) break;
+            if (!IsRunning()) NudgeMouse();
             Thread.Sleep(300);
         }
         if (!IsLocked() && !IsRunning()) throw refused!;
         WriteWhole(PendingFile, on ? "on" : "off");
         return false;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MouseInput // INPUT with its mouse member; the runtime pads it the way Windows expects on 64-bit
+    {
+        public uint Type;
+        public MouseData Mouse;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MouseData { public int Dx, Dy; public uint Data, Flags, Time; public IntPtr Extra; }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint count, MouseInput[] inputs, int size);
+
+    /// <summary>One pixel right and back, so Windows notices that its idle time is over.</summary>
+    private static void NudgeMouse()
+    {
+        const uint MOUSEEVENTF_MOVE = 0x0001;
+        SendInput(2, new[]
+        {
+            new MouseInput { Mouse = new MouseData { Dx = 1, Flags = MOUSEEVENTF_MOVE } },
+            new MouseInput { Mouse = new MouseData { Dx = -1, Flags = MOUSEEVENTF_MOVE } },
+        }, Marshal.SizeOf<MouseInput>());
     }
 
     private static void WriteEnabled(bool on, ScreensaverConfig c)
