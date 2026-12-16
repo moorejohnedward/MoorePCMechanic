@@ -256,6 +256,7 @@ Step("Screensaver: Windows settings, start and stop", () =>
     Console.WriteLine("      " + ScreensaverService.TurnOn("Smoke test"));
     var s = ScreensaverService.Status();
     Console.WriteLine("      on: " + s);
+    if (s.Running) Console.WriteLine("      again while it's showing: " + ScreensaverService.TurnOn("Smoke test"));
     if (!s.Enabled || s.IdleMinutes != 5) throw new Exception("didn't turn on");
     Console.WriteLine("      " + ScreensaverService.TurnOff("Smoke test"));
     s = ScreensaverService.Status();
@@ -314,6 +315,7 @@ Step("Screensaver: phone page", () =>
     if (!ScreensaverService.Status().Enabled) throw new Exception("on didn't work");
     var page = Ask("GET", $"/{key}/");
     if (page.Code != 200 || !page.Body.Contains("Turn off") || page.Body.Contains("{{")) throw new Exception("page: " + page);
+    Console.WriteLine("      showing when off is pressed: " + ScreensaverService.Status().Running);
     Expect(303, "POST", $"/{key}/off");
     if (ScreensaverService.Status().Enabled) throw new Exception("off didn't work");
     if (!Ask("GET", $"/{key}/").Body.Contains(">Off<")) throw new Exception("page doesn't say Off");
